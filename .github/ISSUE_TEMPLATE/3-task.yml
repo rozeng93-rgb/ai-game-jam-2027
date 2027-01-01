@@ -1,0 +1,19 @@
+name: Task for this week
+description: Something we picked at the weekly session
+labels: ["status: to do"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What needs doing?
+    validations: { required: true }
+  - type: textarea
+    id: done
+    attributes:
+      label: How will we know it is done?
+    validations: { required: true }
+  - type: input
+    id: folder
+    attributes:
+      label: Which folder is it in?
+      description: For example game/features/jumping. Leave it empty if you are not sure.

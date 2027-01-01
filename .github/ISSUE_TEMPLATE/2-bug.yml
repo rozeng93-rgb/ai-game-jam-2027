@@ -1,0 +1,20 @@
+name: Something is broken
+description: The game does something wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: happened
+    attributes:
+      label: What went wrong?
+      description: You can paste a screenshot here.
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: What were you doing just before?
+  - type: checkboxes
+    id: stops
+    attributes:
+      label: How bad is it?
+      options:
+        - label: It stops somebody finishing the game
