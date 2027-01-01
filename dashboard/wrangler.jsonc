@@ -8,5 +8,5 @@
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
   "vars": { "REPO": "rozeng93-rgb/ai-game-jam-2027", "PLAY_URL": "https://rozeng93-rgb.github.io/ai-game-jam-2027/" }
   // Set on Cloudflare only. KV binding: CONFIG. Secrets: SESSION_KEY, SETUP_KEY.
-  // TEAM: the GitHub usernames allowed in, the owner first.
+  // TEAM: who may come in, as "username=Name, username=Name", the owner first.
 }

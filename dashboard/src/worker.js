@@ -31,11 +31,10 @@ async function gh(token, method, path, body) {
 }
 async function all(token, path) { const out = []; for (let p = 1; p <= 10; p++) { const d = await gh(token, 'GET', `${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${p}`); out.push(...d); if (d.length < 100) break; } return out; }
 
-const names = new Map(); // public profile names only
-const profile = async (token, login) => { if (!names.has(login)) names.set(login, (await gh(token, 'GET', '/users/' + encodeURIComponent(login)).catch(() => null))?.name || login); return { login, name: names.get(login) }; };
-
-// The allowlist: GitHub usernames in TEAM, the owner first. Nobody gets in when it is empty.
-const allowed = env => String(env.TEAM || '').toLowerCase().split(/[\s,]+/).filter(Boolean);
+// The allowlist: TEAM is "username=Name, username=Name", the owner first. Nobody gets in when it is empty.
+const teamList = env => String(env.TEAM || '').split(',').map(x => x.split('=').map(v => v.trim())).filter(x => x[0]);
+const allowed = env => teamList(env).map(x => x[0].toLowerCase());
+const nameOf = (env, login) => teamList(env).find(x => x[0].toLowerCase() === login.toLowerCase())?.[1];
 const onList = (env, login) => allowed(env).includes(String(login || '').toLowerCase());
 
 // Who may use the dashboard: people who can push to the game's repo. This matters on a public repo, where anyone can open issues.
@@ -78,7 +77,7 @@ async function api(req, env, url, ses) {
   if (m === 'GET' && path === 'state') {
     const [every, ms] = await Promise.all([all(token, `${R}/issues?state=all`), milestones()]), issues = every.filter(ours);
     const checkins = await readCheckins(issues.filter(i => !i.pull_request && i.labels.some(l => l.name === LABEL.checkins)));
-    return json({ me: login, people: await Promise.all(team.map(p => profile(token, p.login))), tasks: issues.filter(isTask).map(toTask), weeks: WEEKS.map(w => { const x = ms.find(k => weekOfMilestone(k) === w.n); return { n: w.n, done: x?.state === 'closed' }; }), checkins: checkins.sort((a, b) => b.at.localeCompare(a.at)), playUrl: env.PLAY_URL || '', repoUrl: `https://github.com/${env.REPO}/issues` });
+    return json({ me: login, people: team.map(p => ({ login: p.login, name: nameOf(env, p.login) || p.login })), tasks: issues.filter(isTask).map(toTask), weeks: WEEKS.map(w => { const x = ms.find(k => weekOfMilestone(k) === w.n); return { n: w.n, done: x?.state === 'closed' }; }), checkins: checkins.sort((a, b) => b.at.localeCompare(a.at)), playUrl: env.PLAY_URL || '', repoUrl: `https://github.com/${env.REPO}/issues` });
   }
   if (m === 'POST' && path === 'tasks') {
     const t = { notes: '', folder: '', owner: null, week: null, status: 'todo', stuck: false, idea: false, ...cleanTask(body) };
