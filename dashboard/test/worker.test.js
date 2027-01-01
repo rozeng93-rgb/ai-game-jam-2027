@@ -22,7 +22,7 @@ function world({ push = true } = {}) {
     if (h = /^\/issues\/(\d+)$/.exec(p)) { const i = w.issues.find(i => i.number == h[1]); return m === 'PATCH' ? J(apply(i, b)) : J(i); }
     return J({ message: 'Not Found' }, 404);
   };
-  w.env = { REPO, TEAM: 'Hux, owner-x', SESSION_KEY: KEY, SETUP_KEY: 'setup-secret', CONFIG: { get: async k => w.kv.get(k) ?? null, put: async (k, v) => void w.kv.set(k, v) }, ASSETS: { fetch: async () => new Response('page') } };
+  w.env = { REPO, TEAM: 'Hux=Hux H, owner-x', SESSION_KEY: KEY, SETUP_KEY: 'setup-secret', CONFIG: { get: async k => w.kv.get(k) ?? null, put: async (k, v) => void w.kv.set(k, v) }, ASSETS: { fetch: async () => new Response('page') } };
   return w;
 }
 const ready = async o => { const w = world(o); w.kv.set('app', await seal({ client_id: 'cid', client_secret: 'csec', slug: 'jam', exp: 8e15 }, KEY, 'app')); w.cookie = '__Host-session=' + await seal({ token: 'ghu_secret', login: 'hux', exp: Date.now() + 1e6 }, KEY, 'session'); return w; };
