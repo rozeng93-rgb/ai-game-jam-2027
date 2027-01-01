@@ -71,7 +71,7 @@ function drawTop() {
   const ideas = S.tasks.filter(t => t.idea && t.status !== 'done').length;
   $('tabs').innerHTML = TABS.map(([k, n]) => `<a href="#${k}"${tab === k ? ' aria-current="page"' : ''}>${n}${k === 'ideas' && ideas ? `<small>${ideas}</small>` : ''}</a>`).join('');
   const safe = /^https:\/\//.test(S.playUrl || ''); $('play').hidden = !safe; if (safe) $('play').href = S.playUrl;
-  $('foot').innerHTML = (left >= 0 && left < 28 ? `${left === 0 ? 'Last day.' : `${left} day${left === 1 ? '' : 's'} left until Jan 28.`} ` : '') + (demo ? 'These are sample tasks. Changes here are not saved.' : `Everything here is saved as issues on GitHub.${/^https:\/\//.test(S.repoUrl) ? ` <a href="${esc(S.repoUrl)}" target="_blank" rel="noopener" style="color:inherit">Open GitHub</a>` : ''} <a href="/logout" style="color:inherit">Sign out</a>`);
+  $('foot').innerHTML = (left >= 0 && left < 28 ? `${left === 0 ? 'Last day.' : `${left} day${left === 1 ? '' : 's'} left until Jan 28.`} ` : '') + (demo ? 'These are sample tasks. Changes here are not saved.' : `Everything here is saved as issues on GitHub.${/^https:\/\//.test(S.repoUrl) ? ` <a href="${esc(S.repoUrl)}" target="_blank" rel="noopener" style="color:inherit">Open GitHub</a>` : ''} <form method="post" action="/logout" data-real style="display:inline"><button class="btn plain">Sign out</button></form>`);
 }
 const card = t => { const i = LANES.findIndex(l => l[0] === t.status), nx = LANES[i + 1];
   return `<article class="card" draggable="true" data-n="${t.n}"><h4><button data-open="${t.n}">${esc(t.title)}</button></h4><div class="meta">${face(t.owner)}${t.stuck && t.status !== 'done' ? '<span class="stuck">Stuck</span>' : ''}${(t.tags || []).slice(0, 2).map(g => `<span>${esc(g)}</span>`).join('')}${t.comments ? `<span>${t.comments} note${t.comments > 1 ? 's' : ''}</span>` : ''}${nx ? `<button class="next" data-move="${t.n}" data-to="${nx[0]}" aria-label="Move ${esc(t.title)} to ${nx[1]}">${{ doing: 'Start', look: 'Ready to try', done: 'Done' }[nx[0]]}</button>` : ''}</div></article>`; };
@@ -122,6 +122,7 @@ const newTask = () => S && edit({ title: '', notes: '', owner: null, week: tab =
 async function create(t, msg, btn) { btn.disabled = true; busy++; try { const k = await store.create(t); S.tasks.push(k); draw(); toast(msg); return true; } catch (e) { problem(e); } finally { busy--; btn.disabled = false; } }
 
 addEventListener('submit', async ev => {
+  if (ev.target.matches('[data-real]')) return;
   ev.preventDefault(); const f = ev.target, btn = ev.submitter || f.querySelector('button');
   if (f.id === 'ef') {
     const w = $('e-week').value, v = { title: $('e-title').value.trim(), notes: $('e-notes').value.trim(), owner: $('e-owner').value || null, week: +w || null, idea: w === 'idea', status: $('e-status').value, folder: $('e-folder').value.trim(), stuck: $('e-stuck').checked };

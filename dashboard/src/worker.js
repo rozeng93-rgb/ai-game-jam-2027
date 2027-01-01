@@ -6,8 +6,8 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 const aes = async secret => crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', enc.encode(secret)), 'AES-GCM', false, ['encrypt', 'decrypt']);
-export async function seal(data, secret) { const iv = crypto.getRandomValues(new Uint8Array(12)); return b64(iv) + '.' + b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aes(secret), enc.encode(JSON.stringify(data)))); }
-export async function unseal(s, secret) { try { const [iv, ct] = s.split('.'); const d = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, await aes(secret), unb64(ct)))); return d.exp > Date.now() ? d : null; } catch { return null; } }
+export async function seal(data, secret, use) { const iv = crypto.getRandomValues(new Uint8Array(12)); return b64(iv) + '.' + b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(use) }, await aes(secret), enc.encode(JSON.stringify(data)))); }
+export async function unseal(s, secret, use) { try { const [iv, ct] = s.split('.'); const d = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv), additionalData: enc.encode(use) }, await aes(secret), unb64(ct)))); return d.exp > Date.now() ? d : null; } catch { return null; } }
 async function same(a, b) { const [x, y] = await Promise.all([a, b].map(v => crypto.subtle.digest('SHA-256', enc.encode(v || '')))); return crypto.subtle.timingSafeEqual ? crypto.subtle.timingSafeEqual(x, y) : b64(x) === b64(y); }
 
 const cookie = (req, name) => (req.headers.get('cookie') || '').split(/;\s*/).find(c => c.startsWith(name + '='))?.slice(name.length + 1);
@@ -16,7 +16,7 @@ const json = (data, status = 200) => Response.json(data, { status, headers: { 'c
 const fail = (status, message, extra) => Object.assign(new Error(message), { status, extra });
 const go = (to, ...cookies) => { const h = new Headers({ location: to, 'cache-control': 'no-store' }); cookies.forEach(c => h.append('set-cookie', c)); return new Response(null, { status: 302, headers: h }); };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const page = (title, body, status = 200) => new Response(`<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(title)}</title><link rel="stylesheet" href="/style.css"><body class="sea"><main class="wrap" style="max-width:640px;padding-top:10vh"><div style="background:var(--bg);border-radius:18px;padding:28px"><h1 style="font-size:28px;margin-bottom:12px">${esc(title)}</h1>${body}</div></main>`, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+const page = (title, body, status = 200) => new Response(`<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(title)}</title><link rel="stylesheet" href="/style.css"><body class="sea"><main class="wrap" style="max-width:640px;padding-top:10vh"><div style="background:var(--bg);border-radius:18px;padding:28px"><h1 style="font-size:28px;margin-bottom:12px">${esc(title)}</h1>${body}</div></main>`, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 
 async function gh(token, method, path, body) {
   const r = await fetch(path.startsWith('https://') ? path : 'https://api.github.com' + path, { method, headers: { ...(token && { authorization: 'Bearer ' + token }), accept: 'application/vnd.github+json', 'user-agent': 'game-jam-dashboard', 'x-github-api-version': '2022-11-28', ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body) });
@@ -33,6 +33,10 @@ async function all(token, path) { const out = []; for (let p = 1; p <= 10; p++) 
 
 const names = new Map(); // public profile names only
 const profile = async (token, login) => { if (!names.has(login)) names.set(login, (await gh(token, 'GET', '/users/' + encodeURIComponent(login)).catch(() => null))?.name || login); return { login, name: names.get(login) }; };
+
+// The allowlist: GitHub usernames in TEAM, the owner first. Nobody gets in when it is empty.
+const allowed = env => String(env.TEAM || '').toLowerCase().split(/[\s,]+/).filter(Boolean);
+const onList = (env, login) => allowed(env).includes(String(login || '').toLowerCase());
 
 // Who may use the dashboard: people who can push to the game's repo. This matters on a public repo, where anyone can open issues.
 async function canUse(token, repo, login) {
@@ -64,7 +68,7 @@ async function api(req, env, url, ses) {
   }
   // Checked on every request, so someone removed from the repo loses access at once.
   // Strangers can open issues and comment on a public repo, so only what the team wrote counts.
-  const team = (await all(token, `${R}/assignees`)).filter(p => p.type !== 'Bot'), ours = x => team.some(p => p.login === x.user?.login);
+  const team = (await all(token, `${R}/assignees`)).filter(p => onList(env, p.login)), ours = x => team.some(p => p.login === x.user?.login);
   if (!team.some(p => p.login === login)) throw fail(403, 'Only people invited to the game can use this dashboard.');
   const milestones = () => gh(token, 'GET', `${R}/milestones?state=all&per_page=100`);
   const checkIssues = async () => (await all(token, `${R}/issues?state=all&labels=${encodeURIComponent(LABEL.checkins)}`)).filter(i => !i.pull_request && ours(i));
@@ -114,48 +118,61 @@ async function setup(req, env, url) {
     const state = b64(crypto.getRandomValues(new Uint8Array(24)));
     const manifest = { name: `Jam dashboard ${state.replace(/[^a-z0-9]/gi, '').slice(0, 6)}`, url: url.origin, redirect_url: url.origin + '/setup/done', callback_urls: [url.origin + '/callback'], setup_url: url.origin + '/', description: 'Lets the game jam dashboard read and update tasks.', public: true, default_permissions: { issues: 'write', metadata: 'read' } };
     const r = page('Connect to GitHub', `<p>This creates the sign-in for your dashboard. GitHub shows one green button. Press it, then pick the game's repo on the next page.</p><form method="post" action="https://github.com/settings/apps/new?state=${state}" style="margin-top:18px"><input type="hidden" name="manifest" value="${esc(JSON.stringify(manifest))}"><button class="btn main">Continue to GitHub</button></form>`);
-    r.headers.append('set-cookie', setCookie('setup', await seal({ state, exp: Date.now() + 36e5 }, env.SESSION_KEY), 3600)); return r;
+    r.headers.append('set-cookie', setCookie('setup', await seal({ state, exp: Date.now() + 36e5 }, env.SESSION_KEY, 'setup'), 3600)); return r;
   }
   if (url.pathname === '/setup/done') {
-    const s = await unseal(cookie(req, '__Host-setup') || '', env.SESSION_KEY), code = url.searchParams.get('code') || '';
+    const s = await unseal(cookie(req, '__Host-setup') || '', env.SESSION_KEY, 'setup'), code = url.searchParams.get('code') || '';
     if (!s || !await same(s.state, url.searchParams.get('state')) || !/^[\w-]+$/.test(code)) return page('That link expired', '<p>Open the setup link again and start over.</p>', 400);
     const a = await gh(null, 'POST', `/app-manifests/${code}/conversions`);
-    await env.CONFIG.put('app', await seal({ client_id: a.client_id, client_secret: a.client_secret, slug: a.slug, exp: 8e15 }, env.SESSION_KEY));
+    if (!allowed(env)[0] || a.owner?.login?.toLowerCase() !== allowed(env)[0]) return page('Wrong GitHub account', '<p>Only the owner of the game can set this up. Sign in to GitHub as the owner, then open the setup link again.</p>', 403);
+    await env.CONFIG.put('app', await seal({ client_id: a.client_id, client_secret: a.client_secret, slug: a.slug, exp: 8e15 }, env.SESSION_KEY, 'app'));
     return go(`https://github.com/apps/${encodeURIComponent(a.slug)}/installations/new`, setCookie('setup', '', 0));
   }
   return page('Not found', '<p>That page does not exist.</p>', 404);
 }
 
+// Cancels a person's key at GitHub, so a copied cookie is useless after signing out.
+const revoke = (a, token) => fetch(`https://api.github.com/applications/${a.client_id}/token`, { method: 'DELETE', headers: { authorization: 'Basic ' + btoa(`${a.client_id}:${a.client_secret}`), accept: 'application/vnd.github+json', 'user-agent': 'game-jam-dashboard', 'content-type': 'application/json' }, body: JSON.stringify({ access_token: token }) }).catch(() => null);
+
 export async function handle(req, env) {
   const url = new URL(req.url), p = url.pathname;
   if (p === '/setup' || p.startsWith('/setup/')) return setup(req, env, url);
-  const app = async () => { const v = await env.CONFIG.get('app'); const a = v && await unseal(v, env.SESSION_KEY); if (!a) throw fail(503, 'The dashboard is not connected to GitHub yet.', { setup: true }); return a; };
+  const app = async () => { const v = await env.CONFIG.get('app'); const a = v && await unseal(v, env.SESSION_KEY, 'app'); if (!a) throw fail(503, 'The dashboard is not connected to GitHub yet.', { setup: true }); return a; };
   if (p === '/login') {
-    const a = await app(), state = b64(crypto.getRandomValues(new Uint8Array(24)));
-    return go('https://github.com/login/oauth/authorize?' + new URLSearchParams({ client_id: a.client_id, redirect_uri: url.origin + '/callback', state }), setCookie('login', await seal({ state, exp: Date.now() + 6e5 }, env.SESSION_KEY), 600));
+    const a = await app(), state = b64(crypto.getRandomValues(new Uint8Array(24))), verifier = b64(crypto.getRandomValues(new Uint8Array(32)));
+    return go('https://github.com/login/oauth/authorize?' + new URLSearchParams({ client_id: a.client_id, redirect_uri: url.origin + '/callback', state, code_challenge: b64(await crypto.subtle.digest('SHA-256', enc.encode(verifier))), code_challenge_method: 'S256' }), setCookie('login', await seal({ state, verifier, exp: Date.now() + 6e5 }, env.SESSION_KEY, 'login'), 600));
   }
   if (p === '/callback') {
-    const a = await app(), s = await unseal(cookie(req, '__Host-login') || '', env.SESSION_KEY);
+    const a = await app(), s = await unseal(cookie(req, '__Host-login') || '', env.SESSION_KEY, 'login');
     if (!s || !url.searchParams.get('code') || !await same(s.state, url.searchParams.get('state'))) return page('Sign-in did not finish', '<p><a class="btn main" href="/login">Try again</a></p>', 400);
-    const r = await fetch('https://github.com/login/oauth/access_token', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'game-jam-dashboard' }, body: JSON.stringify({ client_id: a.client_id, client_secret: a.client_secret, code: url.searchParams.get('code'), redirect_uri: url.origin + '/callback' }) });
+    const r = await fetch('https://github.com/login/oauth/access_token', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'game-jam-dashboard' }, body: JSON.stringify({ client_id: a.client_id, client_secret: a.client_secret, code: url.searchParams.get('code'), redirect_uri: url.origin + '/callback', code_verifier: s.verifier }) });
     const t = await r.json().catch(() => ({})); if (!t.access_token) return page('Sign-in did not finish', '<p><a class="btn main" href="/login">Try again</a></p>', 400);
     const me = await gh(t.access_token, 'GET', '/user');
-    if (!await canUse(t.access_token, env.REPO, me.login)) return page('You are not on the team yet', `<p>You signed in as ${esc(me.login)}. Ask for an invite to the game on GitHub, accept it, then sign in again.</p><p style="margin-top:16px"><a class="btn main" href="/login">Sign in again</a></p>`, 403);
+    if (!onList(env, me.login) || !await canUse(t.access_token, env.REPO, me.login)) { await revoke(a, t.access_token); return page('You are not on the team yet', `<p>You signed in as ${esc(me.login)}. Ask for an invite to the game on GitHub, accept it, then sign in again.</p><p style="margin-top:16px"><a class="btn main" href="/login">Sign in again</a></p>`, 403); }
     const life = Math.min(+t.expires_in || 28800, 28800) - 60;
-    return go('/', setCookie('session', await seal({ token: t.access_token, login: me.login, exp: Date.now() + life * 1000 }, env.SESSION_KEY), life), setCookie('login', '', 0));
+    return go('/', setCookie('session', await seal({ token: t.access_token, login: me.login, exp: Date.now() + life * 1000 }, env.SESSION_KEY, 'session'), life), setCookie('login', '', 0));
   }
-  if (p === '/logout') return go('/', setCookie('session', '', 0));
+  if (p === '/logout') {
+    if (req.method !== 'POST' || req.headers.get('origin') !== url.origin) throw fail(405, 'Use the sign out button on the dashboard.');
+    const ses = await unseal(cookie(req, '__Host-session') || '', env.SESSION_KEY, 'session'); if (ses) await revoke(await app(), ses.token);
+    return go('/', setCookie('session', '', 0));
+  }
   if (p.startsWith('/api/')) {
-    await app(); const ses = await unseal(cookie(req, '__Host-session') || '', env.SESSION_KEY);
+    await app(); const ses = await unseal(cookie(req, '__Host-session') || '', env.SESSION_KEY, 'session');
     if (!ses) throw fail(401, 'You are signed out.');
     return api(req, env, url, ses);
   }
   return env.ASSETS.fetch(req);
 }
-export default { async fetch(req, env) {
+const GUARD = {
+  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'self' https://github.com; base-uri 'none'; frame-ancestors 'none'",
+  'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin', 'permissions-policy': 'camera=(), microphone=(), geolocation=()', 'cross-origin-opener-policy': 'same-origin',
+};
+export default { async fetch(req, env) { const r = await answer(req, env), out = new Response(r.body, r); for (const k in GUARD) out.headers.set(k, GUARD[k]); return out; } };
+async function answer(req, env) {
   try { return await handle(req, env); } catch (e) {
     if (!e.status) console.error(JSON.stringify({ event: 'error', message: e.message, stack: e.stack }));
     const status = e.status || 500, msg = e.status ? e.message : 'Something went wrong. Try again.';
     return new URL(req.url).pathname.startsWith('/api/') ? json({ error: msg, ...e.extra }, status) : page('Something went wrong', `<p>${esc(msg)}</p>`, status);
   }
-} };
+}

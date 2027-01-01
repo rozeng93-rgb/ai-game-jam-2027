@@ -3,7 +3,7 @@
 A friendly board for the game's GitHub issues. Changes here update GitHub, and changes on GitHub show up here within about 20 seconds.
 
 - `public/` is the page. `src/worker.js` is its small server on Cloudflare Workers. `src/map.js` turns issues into tasks and back.
-- People sign in with their own GitHub account, and only people invited to the repo get in. Issues and comments from anyone else never show up here. Tokens stay in an encrypted cookie that page code cannot read.
+- People sign in with their own GitHub account, and only the usernames in `TEAM` who are also invited to the repo get in. This is checked on every request. Issues and comments from anyone else never show up here. Tokens stay in an encrypted cookie that page code cannot read.
 - To try the page with sample tasks, change `content="live"` to `content="demo"` in `public/index.html` and serve `public/`.
 - Tests: `npm test`. No packages to install.
 
