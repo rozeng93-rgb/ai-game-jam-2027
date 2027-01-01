@@ -16,7 +16,7 @@ const json = (data, status = 200) => Response.json(data, { status, headers: { 'c
 const fail = (status, message, extra) => Object.assign(new Error(message), { status, extra });
 const go = (to, ...cookies) => { const h = new Headers({ location: to, 'cache-control': 'no-store' }); cookies.forEach(c => h.append('set-cookie', c)); return new Response(null, { status: 302, headers: h }); };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const page = (title, body, status = 200) => new Response(`<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(title)}</title><link rel="stylesheet" href="/style.css"><body class="sea"><main class="wrap" style="max-width:640px;padding-top:10vh"><div style="background:var(--bg);border-radius:18px;padding:28px"><h1 style="font-size:28px;margin-bottom:12px">${esc(title)}</h1>${body}</div></main>`, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+const page = (title, body, status = 200) => new Response(`<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(title)}</title><link rel="stylesheet" href="/style.css"><body class="sea"><main class="wrap" style="max-width:640px;padding-top:10vh"><div style="background:var(--bg);border-radius:18px;padding:28px"><h1 style="font-size:28px;margin-bottom:12px">${esc(title)}</h1>${body}</div></main>`, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 
 async function gh(token, method, path, body) {
   const r = await fetch(path.startsWith('https://') ? path : 'https://api.github.com' + path, { method, headers: { ...(token && { authorization: 'Bearer ' + token }), accept: 'application/vnd.github+json', 'user-agent': 'game-jam-dashboard', 'x-github-api-version': '2022-11-28', ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body) });
@@ -166,7 +166,7 @@ export async function handle(req, env) {
 }
 const GUARD = {
   'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; form-action 'self' https://github.com; base-uri 'none'; frame-ancestors 'none'",
-  'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'permissions-policy': 'camera=(), microphone=(), geolocation=()', 'cross-origin-opener-policy': 'same-origin',
+  'strict-transport-security': 'max-age=31536000', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin', 'permissions-policy': 'camera=(), microphone=(), geolocation=()', 'cross-origin-opener-policy': 'same-origin',
 };
 export default { async fetch(req, env) { const r = await answer(req, env), out = new Response(r.body, r); for (const k in GUARD) out.headers.set(k, GUARD[k]); return out; } };
 async function answer(req, env) {
