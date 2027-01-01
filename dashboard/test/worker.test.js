@@ -41,3 +41,17 @@ test('sign-in works for the team and keeps the token hidden', async () => { cons
 test('someone who can only read a public repo is turned away', async () => { const w = await ready({ push: false }), [, r] = await signIn(w); assert.equal(r.status, 403); assert.equal(r.headers.get('set-cookie'), null); });
 test('sign-in with the wrong state fails', async () => { const w = await ready(); await call(w, 'GET', '/login'); assert.equal((await call(w, 'GET', '/callback?code=abc&state=nope')).status, 400); });
 test('setup needs its key, stores sealed keys, then locks', async () => { const w = world(); assert.equal((await call(w, 'GET', '/setup')).status, 403); assert.equal((await call(w, 'GET', '/api/state')).status, 503); const r = await call(w, 'GET', '/setup?key=setup-secret'), st = /state=([\w-]+)/.exec(await r.text())[1]; assert.equal((await call(w, 'GET', `/setup/done?code=c1&state=${st}`)).status, 400); w.cookie = r.headers.get('set-cookie').split(';')[0]; const d = await call(w, 'GET', `/setup/done?code=c1&state=${st}`); assert.equal(d.headers.get('location'), 'https://github.com/apps/jam/installations/new'); assert.ok(!w.kv.get('app').includes('csec')); assert.equal((await unseal(w.kv.get('app'), KEY)).client_secret, 'csec'); assert.match(await (await call(w, 'GET', '/setup?key=setup-secret')).text(), /Already set up/); });
+test('strangers on a public repo cannot put anything on the dashboard', async () => {
+  const w = await ready(), bad = { login: 'stranger' }, at = '2027-01-02T12:00:00Z';
+  w.issues.push({ ...w.issues[0], number: 50, title: 'SPAM', user: bad }, { ...w.issues[1], number: 51, user: bad, comments: 0 });
+  w.comments[2] = [{ id: 90, user: bad, body: 'Did: SPAM\nNext: SPAM\nBlocked: no', created_at: at }]; w.issues[1].comments = 1;
+  w.comments[1] = [{ id: 91, user: bad, body: 'SPAM', created_at: at }, { id: 92, user: { login: 'hux' }, body: 'ok', created_at: at }];
+  const t = await (await call(w, 'GET', '/api/state')).text(); assert.ok(!t.includes('SPAM')); assert.equal(JSON.parse(t).checkins.length, 0);
+  assert.deepEqual((await (await call(w, 'GET', '/api/tasks/1/comments')).json()).map(c => c.text), ['ok']);
+  for (const [m, p, b] of [['GET', '/api/tasks/50/comments'], ['PATCH', '/api/tasks/50', { title: 'x' }], ['POST', '/api/tasks/50/comments', { text: 'x' }]]) assert.equal((await call(w, m, p, b)).status, 404);
+});
+test('a signed-in person who is not on the team sees and changes nothing', async () => {
+  const w = await ready(); w.cookie = '__Host-session=' + await seal({ token: 't', login: 'stranger', exp: Date.now() + 1e6 }, KEY);
+  for (const [m, p, b] of [['GET', '/api/state'], ['GET', '/api/tasks/1/comments'], ['POST', '/api/tasks', { title: 'x' }], ['PATCH', '/api/tasks/1', { status: 'done' }], ['POST', '/api/tasks/1/comments', { text: 'x' }], ['POST', '/api/checkins', { date: '2027-01-02', did: 'a', next: 'b', block: '' }], ['PATCH', '/api/weeks/1', { done: true }]]) assert.equal((await call(w, m, p, b)).status, 403);
+  assert.ok(w.calls.every(c => c[0] === 'GET'));
+});

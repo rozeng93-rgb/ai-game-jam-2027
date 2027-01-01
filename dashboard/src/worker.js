@@ -62,15 +62,19 @@ async function api(req, env, url, ses) {
     if (+req.headers.get('content-length') > 100000) throw fail(413, 'That is too long to save.');
     body = await req.json().catch(() => null); if (!body || typeof body !== 'object') throw fail(400, 'Something was missing. Try again.');
   }
+  // Checked on every request, so someone removed from the repo loses access at once.
+  // Strangers can open issues and comment on a public repo, so only what the team wrote counts.
+  const team = (await all(token, `${R}/assignees`)).filter(p => p.type !== 'Bot'), ours = x => team.some(p => p.login === x.user?.login);
+  if (!team.some(p => p.login === login)) throw fail(403, 'Only people invited to the game can use this dashboard.');
   const milestones = () => gh(token, 'GET', `${R}/milestones?state=all&per_page=100`);
-  const checkIssues = async () => (await all(token, `${R}/issues?state=all&labels=${encodeURIComponent(LABEL.checkins)}`)).filter(i => !i.pull_request);
-  const readCheckins = async issues => (await Promise.all(issues.filter(i => i.comments).map(i => all(token, `${R}/issues/${i.number}/comments`)))).flat().map(parseCheckin).filter(Boolean);
-  const oneTask = async n => { const i = await gh(token, 'GET', `${R}/issues/${n}`); if (!isTask(i)) throw fail(404, 'That task is not on the board.'); return i; };
+  const checkIssues = async () => (await all(token, `${R}/issues?state=all&labels=${encodeURIComponent(LABEL.checkins)}`)).filter(i => !i.pull_request && ours(i));
+  const readCheckins = async issues => (await Promise.all(issues.filter(i => i.comments).map(i => all(token, `${R}/issues/${i.number}/comments`)))).flat().filter(ours).map(parseCheckin).filter(Boolean);
+  const oneTask = async n => { const i = await gh(token, 'GET', `${R}/issues/${n}`); if (!isTask(i) || !ours(i)) throw fail(404, 'That task is not on the board.'); return i; };
 
   if (m === 'GET' && path === 'state') {
-    const [issues, ms, team] = await Promise.all([all(token, `${R}/issues?state=all`), milestones(), all(token, `${R}/assignees`)]);
+    const [every, ms] = await Promise.all([all(token, `${R}/issues?state=all`), milestones()]), issues = every.filter(ours);
     const checkins = await readCheckins(issues.filter(i => !i.pull_request && i.labels.some(l => l.name === LABEL.checkins)));
-    return json({ me: login, people: await Promise.all(team.filter(p => p.type !== 'Bot').map(p => profile(token, p.login))), tasks: issues.filter(isTask).map(toTask), weeks: WEEKS.map(w => { const x = ms.find(k => weekOfMilestone(k) === w.n); return { n: w.n, done: x?.state === 'closed' }; }), checkins: checkins.sort((a, b) => b.at.localeCompare(a.at)), playUrl: env.PLAY_URL || '', repoUrl: `https://github.com/${env.REPO}/issues` });
+    return json({ me: login, people: await Promise.all(team.map(p => profile(token, p.login))), tasks: issues.filter(isTask).map(toTask), weeks: WEEKS.map(w => { const x = ms.find(k => weekOfMilestone(k) === w.n); return { n: w.n, done: x?.state === 'closed' }; }), checkins: checkins.sort((a, b) => b.at.localeCompare(a.at)), playUrl: env.PLAY_URL || '', repoUrl: `https://github.com/${env.REPO}/issues` });
   }
   if (m === 'POST' && path === 'tasks') {
     const t = { notes: '', folder: '', owner: null, week: null, status: 'todo', stuck: false, idea: false, ...cleanTask(body) };
@@ -87,7 +91,7 @@ async function api(req, env, url, ses) {
   }
   if (hit = /^tasks\/(\d+)\/comments$/.exec(path)) {
     const shape = c => ({ id: c.id, login: c.user?.login, text: c.body, at: c.created_at });
-    if (m === 'GET') return json((await all(token, `${R}/issues/${hit[1]}/comments`)).map(shape));
+    if (m === 'GET') { await oneTask(hit[1]); return json((await all(token, `${R}/issues/${hit[1]}/comments`)).filter(ours).map(shape)); }
     if (m === 'POST') { const text = str(body.text, 5000, 'note'); if (!text) throw fail(400, 'Write the note first.'); await oneTask(hit[1]); return json(shape(await gh(token, 'POST', `${R}/issues/${hit[1]}/comments`, { body: text })), 201); }
   }
   if (m === 'POST' && path === 'checkins') {
