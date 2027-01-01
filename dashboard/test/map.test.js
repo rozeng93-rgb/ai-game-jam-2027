@@ -1,0 +1,18 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { isTask, toTask, toIssuePatch, weekOfMilestone, splitBody, joinBody, checkinBody, parseCheckin } from '../src/map.js';
+const ms = [1, 2, 3, 4].map(i => ({ number: 10 + i, title: `Week ${i}`, due_on: `2027-01-${String(i * 7).padStart(2, '0')}T08:00:00Z` }));
+const issue = (o = {}) => ({ number: 5, title: 'Jump', body: '**Folder:** `features/player`\n\nMake it jump', state: 'open', labels: [{ name: 'art' }, { name: 'status: doing' }], assignees: [{ login: 'hux' }], milestone: ms[0], ...o });
+test('issue becomes a task', () => { const t = toTask(issue()); assert.equal(t.status, 'doing'); assert.equal(t.week, 1); assert.equal(t.folder, 'features/player'); assert.equal(t.notes, 'Make it jump'); assert.equal(t.owner, 'hux'); });
+test('closed is done whatever its labels', () => assert.equal(toTask(issue({ state: 'closed' })).status, 'done'));
+test('moving keeps other labels', () => { const p = toIssuePatch(issue(), { status: 'look' }, ms); assert.deepEqual(p.labels, ['art', 'status: ready to check']); assert.equal(p.state, 'open'); });
+test('finishing closes and clears status', () => { const p = toIssuePatch(issue({ labels: ['status: blocked', 'status: doing'] }), { status: 'done' }, ms); assert.equal(p.state, 'closed'); assert.deepEqual(p.labels, []); });
+test('picking an idea for a week', () => { const p = toIssuePatch(issue({ labels: ['idea'], milestone: null }), { idea: false, week: 2 }, ms); assert.equal(p.milestone, 12); assert.deepEqual(p.labels, ['status: to do']); });
+test('editing notes keeps the folder', () => assert.equal(toIssuePatch(issue(), { notes: 'New' }, ms).body, '**Folder:** `features/player`\n\nNew'));
+test('renaming touches only the title', () => assert.deepEqual(toIssuePatch(issue(), { title: 'X' }, ms), { title: 'X' }));
+test('milestones match by due date even when renamed', () => { assert.equal(weekOfMilestone({ title: 'Ugly build', due_on: '2027-01-08T05:59:00Z' }), 1); assert.equal(weekOfMilestone({ title: 'Week 3: good' }), 3); assert.equal(weekOfMilestone({ title: 'Later' }), null); });
+test('missing milestone is a clear error', () => assert.throws(() => toIssuePatch(issue(), { week: 2 }, []), /no milestone/));
+test('folder forms and round trip', () => { assert.equal(splitBody('Folder: src/x\nhello').folder, 'src/x'); assert.equal(splitBody('- **Folder:** `a/b`').folder, 'a/b'); assert.deepEqual(splitBody(joinBody('hi\n\nthere', 'f')), { folder: 'f', notes: 'hi\n\nthere' }); assert.equal(splitBody(null).notes, ''); });
+test('check-in round trip', () => { const c = parseCheckin({ id: 1, user: { login: 'hux' }, body: checkinBody({ date: '2027-01-02', did: 'a\nb', next: 'c', block: '' }) }); assert.equal(c.did, 'a b'); assert.equal(c.next, 'c'); assert.equal(c.block, ''); assert.equal(c.date, '2027-01-02'); assert.equal(parseCheckin({ body: 'hey' }), null); });
+test('blocked on its own counts as being worked on', () => { const t = toTask(issue({ labels: ['status: blocked', 'area: art'] })); assert.equal(t.status, 'doing'); assert.equal(t.stuck, true); assert.deepEqual(t.tags, ['art']); });
+test('check-in typed by hand on GitHub', () => { const c = parseCheckin({ id: 2, user: { login: 'hux' }, created_at: '2027-01-03T03:00:00Z', body: '**Did:** walked\n- Next: run\nBlocked: none' }); assert.deepEqual([c.date, c.did, c.next, c.block], ['2027-01-02', 'walked', 'run', '']); });
+test('check-in and session issues are not tasks', () => { assert.equal(isTask(issue({ labels: ['check-in'] })), false); assert.equal(isTask(issue({ labels: ['weekly session'] })), false); assert.equal(isTask(issue()), true); });
