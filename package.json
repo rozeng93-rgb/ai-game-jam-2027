@@ -1,0 +1,12 @@
+{
+  "name": "ai-game-jam",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.js",
+    "start": "npm run build && node scripts/serve.js",
+    "boot": "npm run build && node scripts/boot-check.js"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

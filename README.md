@@ -1,2 +1,38 @@
-# ai-game-jam-2027
-Our AI game jam entry (placeholder name)
+# Our AI game jam game
+
+The name is a placeholder until we pick the game.
+
+- [Tasks](../../issues) · [The four weeks](../../milestones) · [Ideas list](../../issues?q=is%3Aopen+label%3Aidea)
+
+## Making something
+
+1. Start a new Claude session on this repo and say what you want to make.
+2. Try it. Ask for changes until you like it.
+3. Type `/ship`. Claude sends it in, a robot checks that the game still starts, and it goes live by itself.
+4. Start a new session for the next thing.
+
+If something you shipped broke the game, type `/oops`. Nothing is ever lost.
+
+## Every day
+
+Add a comment to this week's [Daily check-ins](../../issues?q=is%3Aopen+label%3Acheck-in) issue:
+
+```
+Did:
+Next:
+Blocked:
+```
+
+## Once a week
+
+Open this week's [Weekly session](../../issues?q=is%3Aopen+label%3A%22weekly+session%22) issue, play the game together, and pick next week's few things.
+
+## Where things go
+
+| You have | Do this |
+| --- | --- |
+| A new idea | [New issue](../../issues/new/choose), "New idea". It waits on the list until the weekly session. |
+| A bug | New issue, "Something is broken". |
+| A task you are starting | Put your name on it and change its label to `status: doing`. |
+| A task you are stuck on | `status: blocked`, and say why in a comment. |
+| A task you finished | `status: ready to check`. The other person tries it, then closes it. |
