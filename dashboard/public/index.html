@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Game jam dashboard</title>
+<meta name="claude:search" content="A task board for a small team making a game in four weeks. An illustrated sea map shows four islands, one per week. Below it people drag tasks across a board, post a three-line daily check-in, collect ideas and pick next week's tasks. Similar to GitHub Projects, Trello or a kanban board.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="data-source" content="live">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=Titan+One&display=swap">
+<link rel="stylesheet" href="style.css"></head><body>
+<div id="note" hidden></div>
+<header class="sea"><div class="wrap top"><h1>Game jam dashboard</h1><a class="btn" id="play" target="_blank" rel="noopener" hidden>Play the latest version</a><button class="btn main" id="new">Add a task</button></div>
+<div class="map" id="map"></div></header>
+<section class="wrap goal" id="goal"></section>
+<nav aria-label="Views"><div class="wrap" id="tabs"></div></nav>
+<main class="wrap" id="view"><p class="empty">Loading your tasks from GitHub.</p></main>
+<footer class="wrap foot" id="foot"></footer>
+<dialog id="dlg" aria-labelledby="dt"></dialog>
+<div id="toast" popover="manual" role="status" hidden></div>
+<script src="store.js"></script><script src="app.js"></script>
+</body></html>
