@@ -7,7 +7,7 @@ The name is a placeholder until we pick the game.
 
 ## Making something
 
-1. Start a new Claude session on this repo and say what you want to make.
+1. Start a new Claude session on this repo and say roughly what you want. Claude asks a few questions, writes the task, puts it on the dashboard with your name on it, and builds it when you say go.
 2. Try it. Ask for changes until you like it.
 3. Type `/ship`. Claude sends it in, a robot checks that the game still starts, and it goes live by itself. If you and somebody else changed the same thing, Claude stops and shows you both versions. Go talk to them, pick together, and tell Claude what you decided.
 4. Start a new session for the next thing.

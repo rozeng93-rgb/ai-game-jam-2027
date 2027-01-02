@@ -11,6 +11,7 @@ Where the team designs the game and plans the work. Game tasks are GitHub issues
 - To try the page without signing in, change `content="live"` to `content="demo"` in `public/index.html` and serve `public/`. It starts empty, or from `public/sample.json` if you make one. That file is ignored by git because it may hold private to-dos.
 - `public/motion.js` and `motion.css` hold all the animations. They turn off for people who ask their device for less motion.
 - A sprint is a milestone that holds only dates. A game task is an issue. Agents cannot see the design notes, so whatever they need goes in the task.
+- Claude makes tasks with `npm run task new`, which gives them the folder, owner, area and current sprint shown here.
 - Tasks follow the work: `npm run task N doing` when an agent starts, and a pull request with `Task: #N` in its text moves the task to "Needs a look" when it merges (`.github/workflows/task-follows-work.yml`).
 - Removing something closes its issue as "not planned". Removing a sprint deletes the milestone and keeps its tasks.
 - Tests: `npm test`. No packages to install.
