@@ -6,7 +6,7 @@ const OURS = [LABEL.todo, LABEL.doing, LABEL.look, LABEL.stuck, LABEL.idea];
 const names = i => i.labels.map(l => l.name || l), has = (i, name) => names(i).some(l => l.toLowerCase() === name);
 const after = (i, prefix) => names(i).find(l => l.toLowerCase().startsWith(prefix))?.slice(prefix.length) || '';
 export const isNote = i => !i.pull_request && has(i, LABEL.design);
-// Check-in and weekly session issues hold conversations, so they never appear as tasks.
+// Planning used to live in check-in and weekly session issues. They never appear as tasks.
 export const isTask = i => !i.pull_request && !isNote(i) && !has(i, LABEL.checkins) && !has(i, LABEL.session);
 // Removing something closes its issue as "not planned". Nothing is ever deleted from GitHub.
 export const isGone = i => i.state === 'closed' && (i.state_reason === 'not_planned' || isNote(i));
@@ -21,7 +21,9 @@ export function toSprints(milestones) {
   list.forEach((s, i) => { if (!s.end) s.start = null; else if (!s.start) { const before = list[i - 1]?.end; s.start = before && before < s.end ? plus(before, 1) : plus(s.end, -6); } });
   return list;
 }
-export const sprintBody = s => ({ title: s.name, description: [s.goal, s.start && `<!-- starts ${s.start} -->`].filter(Boolean).join('\n\n'), due_on: s.end ? s.end + 'T12:00:00Z' : null });
+// GitHub only learns the dates, so agents know which game tasks are current. Names and goals stay in the dashboard.
+const say = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+export const sprintBody = s => ({ title: s.end ? (s.start === s.end ? say(s.end) : `${say(s.start)} to ${say(s.end)}`) : `Sprint ${s.n}`, description: s.start ? `<!-- starts ${s.start} -->` : '', due_on: s.end ? s.end + 'T12:00:00Z' : null });
 
 const FOLDER = /^\s*(?:[-*]\s*)?\**Folder:?\**:?[ \t]*`?([^`\n]*?)`?[ \t]*$/im, FROM = /^[ \t]*\**From design note:?\**:?[ \t]*#(\d+)[ \t]*$/im;
 export function splitBody(body) {
@@ -82,15 +84,4 @@ export function gamePage(notes) {
   const real = notes.filter(d => d.section !== 'pitch').sort((a, b) => a.n - b.n), set = real.filter(d => d.decided), open = real.filter(d => !d.decided), cap = t => t[0].toUpperCase() + t.slice(1);
   const parts = [...new Set(set.map(d => d.section))].map(k => `## ${cap(k)}\n\n` + set.filter(d => d.section === k).map(d => `**${d.title}** (#${d.n})${d.text ? '\n\n' + d.text : ''}`).join('\n\n'));
   return ['This page is written by the dashboard. Change it there, on the Design tab.', ...(parts.length ? parts : ['Nothing is decided yet.']), open.length && '## Still open\n\n' + open.map(d => `- ${d.title} (#${d.n})`).join('\n')].filter(Boolean).join('\n\n').slice(0, 60000).trim();
-}
-
-const line = s => String(s || '').replace(/\s+/g, ' ').trim();
-export const checkinBody = c => `<!-- check-in ${c.date} -->\nDid: ${line(c.did)}\nNext: ${line(c.next)}\nBlocked: ${line(c.block) || 'nothing'}`;
-// Also reads check-ins typed straight into GitHub. Those carry no date marker, so use the day in US Central, the jam's time zone.
-const centralDay = at => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(at));
-export function parseCheckin(comment) {
-  const b = (comment.body || '').replace(/\r/g, ''), get = k => new RegExp(`^[\\s*_>-]*${k}[*_]*:[*_]*[ \\t]*(.*)$`, 'im').exec(b)?.[1].trim();
-  const did = get('Did'), next = get('Next'), block = get('Blocked') || '';
-  if (did === undefined && next === undefined) return null;
-  return { id: comment.id, login: comment.user?.login, date: /<!-- check-in (\d{4}-\d\d-\d\d) -->/.exec(b)?.[1] || centralDay(comment.created_at), did: did || '', next: next || '', block: /^(nothing|none|no|nope|n\/a|-)?[.!]?$/i.test(block) ? '' : block, at: comment.created_at };
 }

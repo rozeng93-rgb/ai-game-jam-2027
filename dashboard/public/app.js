@@ -25,6 +25,7 @@ const links = t => esc(t).replace(/\[([^\]\n]+)\]\((https:\/\/[^\s<>()]+)\)|(htt
 const TICK = /^(\s*[-*] \[)([ xX])(\] )(.*)$/;
 const ticks = t => { const l = (t || '').split('\n').map(x => TICK.exec(x)).filter(Boolean); return l.length ? [l.filter(m => m[2] !== ' ').length, l.length] : null; };
 const rich = t => t.split('\n').map((x, i) => { const m = TICK.exec(x); return m ? `<label class="tick"><input type="checkbox" data-tick="${i}"${m[2] !== ' ' ? ' checked' : ''}><span>${links(m[4])}</span></label>` : /^\s*[-*] /.test(x) ? `<p class="li">${links(x.replace(/^\s*[-*] /, ''))}</p>` : x.trim() ? `<p>${links(x)}</p>` : ''; }).join('');
+const count = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
 const options = (list, v) => list.map(([k, n]) => `<option value="${esc(k)}"${String(k) === String(v ?? '') ? ' selected' : ''}>${esc(n)}</option>`).join('');
 
 function toast(text, undo) { const el = $('toast'); el.textContent = text; if (undo) { const b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = () => { el.hidden = true; undo(); }; el.append(b); } el.hidden = false; if (el.showPopover) { try { el.hidePopover(); } catch {} el.showPopover(); } clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 6500); }
@@ -35,9 +36,9 @@ function problem(e) {
 // Show the change at once, then save it. Put it back if GitHub refuses.
 async function change(n, patch, msg, undoable = true) {
   const list = S.tasks.some(t => t.n === n) ? 'tasks' : 'design', t = S[list].find(t => t.n === n), was = {}; for (const k in patch) was[k] = t[k] ?? false;
-  Object.assign(t, patch); draw(); busy++;
-  try { await store.update(list, n, patch); toast(msg, undoable && (() => change(n, was, 'Put back', false))); return true; }
-  catch (e) { Object.assign(S[list].find(t => t.n === n) || {}, was); draw(); problem(e); } finally { busy--; }
+  const keeps = !('team' in patch) || patch.team === t.team; Object.assign(t, patch); draw(); busy++;
+  try { Object.assign(t, await store.update(list, n, patch)); draw(); toast(msg, undoable && keeps && (() => change(t.n, was, 'Put back', false))); return true; }
+  catch (e) { Object.assign(t, was); draw(); problem(e); } finally { busy--; }
 }
 // Saving from a window waits for GitHub, so nobody loses what they wrote.
 async function save(btn, work, msg) {
@@ -59,12 +60,12 @@ async function refresh(first) {
 }
 
 const ICON = { board: 'M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v11h-4z', design: 'M5 19l1-4L16 5l3 3L9 18zM14 7l3 3', sprints: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', ideas: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V15h7v-1.1A6 6 0 0 0 12 3z', 'check-in': 'M4 5h16v11H10l-4 4v-4H4zM8.5 10.5l2.5 2.5 4.5-4.5' };
-const WORDS = { design: ['Design', 'What the game is, and what we agreed on.'], sprints: ['Sprints', 'Drag a task to the week it belongs in.'], ideas: ['Ideas', 'Anything we might want later. Nothing here gets built until it is moved to a sprint.'], 'check-in': ['Check-in', 'Three lines a day, so everyone knows what is going on.'] };
+const WORDS = { design: ['Design', 'What the game is, and what we agreed on. Agents read this on GitHub before they build.'], sprints: ['Sprints', 'Drag a task to the week it belongs in.'], ideas: ['Ideas', 'Anything we might want later. Only the three of you see this list.'], 'check-in': ['Check-in', 'Three lines a day, so everyone knows what is going on.'] };
 // The calendar: one block per sprint, one box per day. Click a block to open its board, or drop a task on it.
 function drawStrip() {
   const d = localDay(); $('strip').hidden = !S.sprints.length || !['board', 'sprints'].includes(tab);
   $('strip').innerHTML = S.sprints.map(s => { const all = inSprint(s.n), done = all.filter(t => t.status === 'done').length, n = s.end ? between(s.start, s.end) + 1 : 0;
-    return `<button class="seg" data-sprint="${s.n}" style="flex:${Math.max(4, Math.min(n, 14))} 0 0" aria-pressed="${tab === 'board' && sprint === s.n}" aria-label="${esc(s.name)}, ${dates(s)}, ${done} of ${all.length} done"><span><b>${esc(shortName(s))}</b><small>${s.done ? 'Goal reached' : all.length ? `${done} of ${all.length} done` : 'Empty'}</small></span><i class="days">${Array.from({ length: Math.min(n, 31) }, (_, k) => { const x = plus(s.start, k); return `<i class="${x < d ? 'past' : x === d ? 'today' : ''}${x === CLOSES ? ' end' : ''}">${n <= 14 ? +x.slice(8) : ''}</i>`; }).join('')}</i></button>`; }).join('');
+    return `<button class="seg" data-sprint="${s.n}" style="flex:${Math.max(4, Math.min(n, 14))} 0 0" aria-pressed="${tab === 'board' && sprint === s.n}" aria-label="${esc(s.name)}, ${dates(s)}, ${count(all.length, 'task')}${done ? `, ${done} done` : ''}"><span><b>${esc(shortName(s))}</b><small>${s.done ? 'Goal reached' : !all.length ? 'No tasks' : done === all.length ? 'All done' : done ? `${count(all.length - done, 'task')} left` : count(all.length, 'task')}</small></span><i class="days">${Array.from({ length: Math.min(n, 31) }, (_, k) => { const x = plus(s.start, k); return `<i class="${x < d ? 'past' : x === d ? 'today' : ''}${x === CLOSES ? ' end' : ''}">${n <= 14 ? +x.slice(8) : ''}</i>`; }).join('')}</i></button>`; }).join('');
 }
 function drawTop() {
   const w = spr(sprint), all = w ? inSprint(w.n) : [], done = all.filter(t => t.status === 'done').length, left = between(localDay(), CLOSES), board = tab === 'board', top = pitch();
@@ -72,24 +73,25 @@ function drawTop() {
   const [h, p] = WORDS[tab] || (w ? [w.name, w.goal] : ['Board', 'A sprint is a short stretch of days with one goal.']);
   $('head').innerHTML = `<div class="ttl"><h1>${esc(h)}</h1><p>${esc(p)}</p></div><div class="pair">${safe && top ? `<a class="btn" href="${esc(S.playUrl)}" target="_blank" rel="noopener">Play the game</a>` : ''}${tab === 'ideas' ? '' : '<button class="btn main" id="new">Add a task</button>'}</div>`;
   $('goal').hidden = !board;
-  $('goal').innerHTML = !board ? '' : w ? `<div class="meter"><span>${all.length ? `${done} of ${all.length} tasks done` : 'No tasks in it yet'}</span><i><b style="width:${all.length ? done / all.length * 100 : 0}%"></b></i></div><span class="when">${dates(w)}</span><button class="btn plain" data-goal>${w.done ? 'Goal reached. Reopen it' : 'Mark goal as reached'}</button><button class="btn plain" data-sprint-edit="${w.n}">Change sprint</button>` : '<button class="btn main" data-sprint-new>Add the first sprint</button>';
+  $('goal').innerHTML = !board ? '' : w ? `<div class="meter"><span>${!all.length ? 'No tasks in this sprint yet' : done ? `${done} of ${all.length} tasks finished` : `${count(all.length, 'task')}, none finished yet`}</span><i><b style="width:${all.length ? done / all.length * 100 : 0}%"></b></i></div><span class="when">${dates(w)}</span><button class="btn plain" data-goal>${w.done ? 'Goal reached. Reopen it' : 'Mark goal as reached'}</button><button class="btn plain" data-sprint-edit="${w.n}">Change sprint</button>` : '<button class="btn main" data-sprint-new>Add the first sprint</button>';
   const ideas = tasks().filter(t => t.idea && t.status !== 'done').length;
   $('tabs').innerHTML = TABS.map(([k, n]) => `<a href="#${k}"${tab === k ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg>${n}${k === 'ideas' && ideas ? `<small>${ideas}</small>` : ''}</a>`).join('');
   $('game').innerHTML = `<small>Our game</small><b>${top ? esc(top.title) : 'No game picked yet'}</b>`; $('game').hidden = false;
   $('crew').innerHTML = `<h2>Who is on what</h2>` + [...S.people].sort((a, b) => (b.login === S.me) - (a.login === S.me)).map(p => { const on = tasks().filter(t => t.owner === p.login && t.status === 'doing'), next = tasks().filter(t => t.owner === p.login && t.status === 'todo' && !t.idea).length;
     return `<button data-who="${esc(p.login)}" aria-pressed="${board && who === p.login}">${face(p.login)}<span><b>${esc(p.name)}</b><small>${on.length ? esc(on[0].title) + (on.length > 1 ? ` and ${on.length - 1} more` : '') : next ? `${next} to start` : 'Nothing yet'}</small></span></button>`; }).join('');
   $('left').innerHTML = left < 0 ? 'The contest has closed' : left === 0 ? '<b>Today</b> is the last day' : `<b>${left}</b> day${left === 1 ? '' : 's'} <span>until the contest closes</span><span class="short">left</span>`;
-  $('foot').innerHTML = $('end').innerHTML = demo ? 'Preview. Your real tasks, copied from GitHub. Changes here are not saved.' : `Signed in as ${esc(person(S.me).name)}. <form method="post" action="/logout" data-real><button class="link">Sign out</button></form>`;
+  $('foot').innerHTML = $('end').innerHTML = demo ? 'Preview. Changes here are not saved.' : `Signed in as ${esc(person(S.me).name)}. <form method="post" action="/logout" data-real><button class="link">Sign out</button></form>`;
 }
 const people = () => [['', 'Nobody yet'], ...S.people.map(p => [p.login, p.name])];
 const spots = () => [...S.sprints.map(s => [s.n, `${s.name} (${dates(s)})`]), ['', 'Not in a sprint'], ['idea', 'Ideas list']];
-const spot = v => v === 'idea' ? { idea: true, sprint: null } : { idea: false, sprint: +v || null };
+const spot = v => v === 'idea' ? { idea: true, team: true, sprint: null } : { idea: false, sprint: +v || null };
 const spotName = v => v === 'idea' ? 'the ideas list' : +v ? shortName(spr(+v)) : 'no sprint';
 const assign = t => `<label class="over-sel" title="Who is on it: ${esc(t.owner ? person(t.owner).name : 'nobody yet')}">${face(t.owner)}<span>${esc(t.owner ? person(t.owner).name : 'Nobody yet')}</span><select data-assign="${t.n}" aria-label="Who is on ${esc(t.title)}">${options(people(), t.owner)}</select></label>`;
 const mover = t => `<label class="over-sel next">Move<select data-spot="${t.n}" aria-label="Move ${esc(t.title)} to">${options(spots(), t.idea ? 'idea' : t.sprint)}</select></label>`;
-const card = (t, plan) => { const nx = LANES[LANES.findIndex(l => l[0] === t.status) + 1], tag = (c, x) => `<span class="${c}">${esc(x)}</span>`;
-  const tags = [t.stuck && t.status !== 'done' && tag('stuck', 'Stuck'), t.work === 'open' ? tag('work', 'Agent is on it') : t.work === 'live' && t.status !== 'done' && tag('ok', 'In the game'), t.must && tag('must', 'Must have'), t.idea && tag('', 'Idea'), t.kind && tag('', cap(t.kind)), ...(t.tags || []).slice(0, 2).map(g => tag('', g)), ticks(t.notes) && tag('', ticks(t.notes).join(' of ') + ' checked'), t.comments && tag('', `${t.comments} comment${t.comments > 1 ? 's' : ''}`)].filter(Boolean);
+const card = (t, plan) => { const nx = t.team && t.status === 'doing' ? LANES[3] : LANES[LANES.findIndex(l => l[0] === t.status) + 1], tag = (c, x) => `<span class="${c}">${esc(x)}</span>`;
+  const tags = [!t.idea && tag(t.team ? 'kind' : 'kind game', t.team ? 'Team to-do' : 'Game task'), t.stuck && t.status !== 'done' && tag('stuck', 'Stuck'), t.work === 'open' ? tag('work', 'Agent is on it') : t.work === 'live' && t.status !== 'done' && tag('ok', 'In the game'), t.must && tag('must', 'Must have'), t.idea && tag('', 'Idea'), !t.team && t.kind && tag('', cap(t.kind)), ...(t.tags || []).slice(0, 2).map(g => tag('', g)), ticks(t.notes)?.[0] > 0 && tag('', ticks(t.notes).join(' of ') + ' steps done'), t.comments && tag('', `${t.comments} comment${t.comments > 1 ? 's' : ''}`)].filter(Boolean);
   return `<article class="card" draggable="true" data-n="${t.n}"><h4><button data-open="${t.n}">${esc(t.title)}</button></h4>${tags.length ? `<div class="meta">${tags.join('')}</div>` : ''}<div class="meta on">${t.idea ? '' : assign(t)}${plan ? mover(t) : nx ? `<button class="next" data-move="${t.n}" data-to="${nx[0]}" aria-label="Move ${esc(t.title)} to ${nx[1]}">${{ doing: 'Start', look: 'Ready to try', done: 'Done' }[nx[0]]}</button>` : ''}</div></article>`; };
+const quickTask = key => `<form class="qa" data-quick="${esc(key)}"><input aria-label="Add a task" placeholder="Add a task" maxlength="200" required autocomplete="off"><div><button class="btn" data-team="1">Team to-do</button><button class="btn" data-team="">Game task</button></div></form>`;
 const quickAdd = (key, label, hint = label) => `<form class="qa" data-quick="${esc(key)}"><input aria-label="${esc(label)}" placeholder="${esc(hint)}" maxlength="200" required autocomplete="off"><button class="btn">Add</button></form>`;
 const play = () => /^https:\/\//.test(S.playUrl || '') ? `<a class="play" href="${esc(S.playUrl)}" target="_blank" rel="noopener">Play it now</a>` : '';
 function boardView() {
@@ -97,14 +99,14 @@ function boardView() {
   const left = now && sprint === now.n ? tasks().filter(t => t.sprint && t.sprint !== now.n && late(spr(t.sprint)) && t.status !== 'done' && !t.idea) : [], loose = tasks().filter(t => !t.sprint && !t.idea && t.status !== 'done').length;
   return `<div class="bar"><span class="whos">${S.people.map(p => `<button class="chip" data-who="${esc(p.login)}" aria-pressed="${who === p.login}">${face(p.login)}${esc(p.name)}</button>`).join('')}</span>${who ? `<button class="chip t only" data-who="${esc(who)}" aria-pressed="true">Only ${esc(person(who).name)}. Show everyone</button>` : ''}${stuckOnly || tasks().some(t => t.stuck && t.status !== 'done') ? `<button class="chip t" data-stuck aria-pressed="${stuckOnly}">Only stuck</button>` : ''}${loose && sprint ? `<a class="loose" href="#sprints">${loose} task${loose > 1 ? 's are' : ' is'} not in a sprint</a>` : ''}</div>` +
     (left.length ? `<div class="wait"><span>${left.length} unfinished task${left.length > 1 ? 's' : ''} left over from an earlier sprint.</span><button class="btn plain" data-late>Move ${left.length > 1 ? 'them' : 'it'} to this sprint</button></div>` : '') +
-    `<div class="board">${LANES.map(([k, n]) => { const c = list.filter(t => t.status === k); return `<section class="lane" data-lane="${k}"><h3><span><i class="dot ${k}"></i>${n}</span><span>${c.length}</span></h3>${k === 'look' && c.length ? play() : ''}${c.map(t => card(t)).join('') || (k === 'todo' ? '' : `<p class="none">${{ doing: 'Nobody has started anything yet.', look: 'Finished work waits here until one of you tries it.', done: 'Nothing finished yet.' }[k]}</p>`)}${k === 'todo' ? quickAdd('task', 'Add a task') : ''}</section>`; }).join('')}</div>`;
+    `<div class="board">${LANES.map(([k, n]) => { const c = list.filter(t => t.status === k); return `<section class="lane" data-lane="${k}"><h3><span><i class="dot ${k}"></i>${n}</span><span>${c.length}</span></h3>${k === 'look' && c.length ? play() : ''}${c.map(t => card(t)).join('') || (k === 'todo' ? '' : `<p class="none">${{ doing: 'Nobody has started anything yet.', look: 'Finished work waits here until one of you tries it.', done: 'Nothing finished yet.' }[k]}</p>`)}${k === 'todo' ? quickTask('task') : ''}</section>`; }).join('')}</div>`;
 }
 function sprintsView() {
   const loose = tasks().filter(t => !t.sprint && t.status !== 'done').sort((a, b) => a.idea - b.idea), now = sprintNow();
   const lane = (key, head, sub, list, more, extra = '') => `<section class="lane" data-spot="${key}">${head}<p>${sub}</p>${list.map(t => card(t, true)).join('')}${extra}${more}</section>`;
-  const waiting = lane('', '<h3><span>Waiting</span></h3>', loose.length ? 'Not in a sprint yet' : 'Every task is in a sprint.', loose, quickAdd('loose', 'Add a task'));
+  const waiting = lane('', '<h3><span>Waiting</span></h3>', loose.length ? 'Not in a sprint yet' : 'Every task is in a sprint.', loose, quickTask('loose'));
   return '<div class="board plan">' + (loose.length ? waiting : '') +
-    S.sprints.map(s => { const all = inSprint(s.n), todo = all.filter(t => t.status !== 'done'), d = all.length - todo.length; return lane(s.n, `<h3><span>${esc(s.name)}</span><button class="next" data-sprint-edit="${s.n}" aria-label="Change ${esc(s.name)}">Change</button></h3>`, `<b>${dates(s)}${now?.n === s.n && !late(s) && s.start <= localDay() ? ', now' : ''}</b>${s.goal ? `<br>${esc(s.goal)}` : ''}`, todo, quickAdd('s' + s.n, 'Add a task'), d ? `<p class="fine">${d} finished</p>` : ''); }).join('') +
+    S.sprints.map(s => { const all = inSprint(s.n), todo = all.filter(t => t.status !== 'done'), d = all.length - todo.length; return lane(s.n, `<h3><span>${esc(s.name)}</span><button class="next" data-sprint-edit="${s.n}" aria-label="Change ${esc(s.name)}">Change</button></h3>`, `<b>${dates(s)}${now?.n === s.n && !late(s) && s.start <= localDay() ? ', now' : ''}</b>${s.goal ? `<br>${esc(s.goal)}` : ''}`, todo, quickTask('s' + s.n), d ? `<p class="fine">${d} finished</p>` : ''); }).join('') +
     (loose.length ? '' : waiting) + '<button class="add tall" data-sprint-new>Add a sprint</button></div>';
 }
 function designView() {
@@ -131,17 +133,18 @@ function draw() { if (!S) return; drawTop(); const x = document.querySelector('.
 
 const show = (item, html) => { const d = $('dlg'); open = item; dirty = false; d.innerHTML = html; if (!d.open) d.showModal(); };
 const acts = (main, t, more = '') => `<div class="acts"><button class="btn main">${main}</button><button type="button" class="btn" data-close>Close</button>${more}</div>${/^https:\/\//.test(t.url || '') ? `<p class="fine">Number ${t.n}. <a href="${esc(t.url)}" target="_blank" rel="noopener">Open on GitHub</a></p>` : ''}`;
-const talk = '<section class="talk"><h3 style="margin-bottom:10px">Comments</h3><div id="cl">Loading comments.</div><form class="quick" id="cf" style="margin:0"><input id="c-t" aria-label="Write a comment" placeholder="Write a comment for the team" maxlength="5000" required autocomplete="off"><button class="btn">Send</button></form></section>';
-function edit(t) {
-  const isNew = !t.n, from = t.design && noteBy(t.design);
-  show(t, `<form id="ef"><h2 id="dt">${isNew ? 'Add a task' : t.idea ? 'Idea' : 'Task'}</h2><label>What needs to happen?<input id="e-title" maxlength="200" required autocomplete="off" value="${esc(t.title)}"></label>
+const talk = open => `<section class="talk"><h3 style="margin-bottom:10px">Comments</h3><div id="cl">Loading comments.</div><form class="quick" id="cf" style="margin:0"><input id="c-t" aria-label="Write a comment" placeholder="${open ? 'Write a comment. It goes on GitHub too' : 'Write a comment for the team'}" maxlength="5000" required autocomplete="off"><button class="btn">Send</button></form></section>`;
+function edit(t, set = {}) {
+  const isNew = !t.n, was = t; t = { ...t, ...set }; const from = t.design && noteBy(t.design);
+  show(was, `<form id="ef"><h2 id="dt">${isNew ? 'Add a task' : t.idea ? 'Idea' : 'Task'}</h2><label>What needs to happen?<input id="e-title" maxlength="200" required autocomplete="off" value="${esc(t.title)}"></label>
+  <fieldset id="e-type"${t.idea ? ' hidden' : ''}><legend>What kind is it?</legend>${[['game', 'Game task', 'Something to build into the game. It goes on GitHub, where anyone can read it, and an agent builds it.'], ['team', 'Team to-do', 'Something for the three of you. It stays in this dashboard, and nobody else can see it.']].map(([k, name, w]) => `<label><input type="radio" name="type" value="${k}"${t.idea ? '' : ' required'}${!t.idea && t.team === (k === 'team') ? ' checked' : ''}><span>${name}<small>${w}</small></span></label>`).join('')}</fieldset>
   ${t.notes ? `<div id="e-show" class="rich">${rich(t.notes)}<button type="button" class="link" data-words>Edit the text</button></div>` : ''}<label id="e-words"${t.notes ? ' hidden' : ''}>Details<small>How will you know it is finished?</small><textarea id="e-notes" rows="${t.notes ? 12 : 4}" maxlength="20000">${esc(t.notes)}</textarea></label>${from ? `<p class="from">From the design note <button type="button" class="link" data-note="${from.n}">${esc(from.title)}</button></p>` : ''}
   <div class="grid2"><label>Who is on it<select id="e-owner">${options(people(), t.owner)}</select></label><label>When<select id="e-spot">${options(spots(), t.idea ? 'idea' : t.sprint)}</select></label>
   <label>Progress<select id="e-status">${options(LANES, t.status)}</select></label><label>Kind of work<select id="e-kind">${options([['', 'Not set'], ...[...new Set([...KINDS, ...S.tasks.map(t => t.kind).filter(Boolean)])].map(k => [k, cap(k)])], t.kind)}</select></label></div>
   <div class="grid2"><label class="check"><input type="checkbox" id="e-must"${t.must ? ' checked' : ''}>Must have</label><label class="check"><input type="checkbox" id="e-stuck"${t.stuck ? ' checked' : ''}>We are stuck on this</label></div>
-  <details${t.folder ? ' open' : ''}><summary>For your agent</summary><label>Game folder<small>Where this part of the game lives. You can leave it empty.</small><input id="e-folder" maxlength="120" autocomplete="off" placeholder="game/features/player" value="${esc(t.folder)}"></label></details>
-  ${acts(isNew ? 'Add task' : 'Save changes', t, isNew ? '' : '<button type="button" class="btn plain" data-remove>Remove</button>')}</form>${isNew ? '' : talk}`);
-  if (isNew) $('e-title').focus(); else loadNotes(t.n);
+  <details id="e-agent"${t.folder ? ' open' : ''}${t.team === false ? '' : ' hidden'}><summary>For your agent</summary><label>Game folder<small>Where this part of the game lives. You can leave it empty.</small><input id="e-folder" maxlength="120" autocomplete="off" placeholder="game/features/player" value="${esc(t.folder)}"></label></details>
+  ${acts(isNew ? 'Add task' : 'Save changes', t, isNew ? '' : '<button type="button" class="btn plain" data-remove>Remove</button>')}</form>${isNew ? '' : talk(!t.team)}`);
+  if (Object.keys(set).length) dirty = true; if (isNew) $('e-title').focus(); else loadNotes(t.n);
 }
 function editNote(d) {
   const made = tasks().filter(t => t.design === d.n), all = [...new Set([...Object.keys(SECTIONS), ...notes().map(x => x.section)])].filter(k => k !== 'pitch');
@@ -150,9 +153,9 @@ function editNote(d) {
   <div class="grid2"><label>Section<select id="d-section">${options([...all.map(k => [k, cap(k)]), ['+', 'A new section']], d.section)}</select></label><label id="d-new" hidden>Name the section<input id="d-name" maxlength="40" autocomplete="off"></label></div>
   <label class="check"><input type="checkbox" id="d-decided"${d.decided ? ' checked' : ''}>We agreed on this</label>
   ${made.length ? `<p class="from">Tasks from this note: ${made.map(t => `<button type="button" class="link" data-open="${t.n}">${esc(t.title)}</button> (${laneName(t.status).toLowerCase()})`).join(', ')}</p>` : ''}
-  ${acts('Save changes', d, `<button type="button" class="btn" data-totask="${d.n}">Make a task</button><button type="button" class="btn plain" data-remove>Remove</button>`)}</form>${talk}`); loadNotes(d.n);
+  ${acts('Save changes', d, `<button type="button" class="btn" data-totask="${d.n}">Make a task</button><button type="button" class="btn plain" data-remove>Remove</button>`)}</form>${talk(true)}`); loadNotes(d.n);
 }
-function editPitch() { const d = pitch(); show(d, `<form id="pf"><h2 id="dt">Our game in one sentence</h2><label>What is the game?<input id="p-title" maxlength="200" required autocomplete="off" value="${esc(d.title)}"></label>${acts('Save', d)}</form>${talk}`); loadNotes(d.n); }
+function editPitch() { const d = pitch(); show(d, `<form id="pf"><h2 id="dt">Our game in one sentence</h2><label>What is the game?<input id="p-title" maxlength="200" required autocomplete="off" value="${esc(d.title)}"></label>${acts('Save', d)}</form>${talk(true)}`); loadNotes(d.n); }
 function editSprint(s) {
   const isNew = !s.n, all = isNew ? [] : inSprint(s.n), other = S.sprints.filter(x => x.n !== s.n);
   show(s, `<form id="sf"><h2 id="dt">${isNew ? 'Add a sprint' : 'Change sprint'}</h2><label>Name<input id="s-name" maxlength="200" required autocomplete="off" value="${esc(s.name)}"></label><label>Goal<small>What should be true when it ends?</small><textarea id="s-goal" rows="2" maxlength="2000">${esc(s.goal)}</textarea></label>
@@ -176,9 +179,9 @@ addEventListener('submit', async ev => {
   ev.preventDefault(); const f = ev.target, btn = ev.submitter || f.querySelector('button');
   const edited = (kind, v, text, msg) => { const was = open, p = differs(v, was); if (!Object.keys(p).length) { dirty = false; return $('dlg').close(); } if (text && text in p) p.before = was[text] || ''; return save(btn, async () => Object.assign(S[kind].find(x => x.n === was.n) || {}, await store.update(kind, was.n, p)), msg); };
   if (f.id === 'ef') {
-    const v = { title: $('e-title').value.trim(), notes: $('e-notes').value.trim(), owner: $('e-owner').value || null, ...spot($('e-spot').value), status: $('e-status').value, folder: $('e-folder').value.trim(), stuck: $('e-stuck').checked, must: $('e-must').checked, kind: $('e-kind').value };
+    const v = { title: $('e-title').value.trim(), notes: $('e-notes').value.trim(), owner: $('e-owner').value || null, team: f.type.value === 'team', ...spot($('e-spot').value), status: $('e-status').value, folder: $('e-folder').value.trim(), stuck: $('e-stuck').checked, must: $('e-must').checked, kind: $('e-kind').value };
     if (!v.title) return;
-    if (!open.n) { if (await create('tasks', { ...v, design: open.design || null }, v.idea ? 'Idea added' : `Task added to ${spotName(v.sprint)}`, btn)) { dirty = false; $('dlg').close(); } } else edited('tasks', v, 'notes', 'Changes saved');
+    if (!open.n) { if (await create('tasks', { ...v, design: open.design || null }, v.idea ? 'Idea added' : `${v.team ? 'To-do' : 'Game task'} added to ${spotName(v.sprint)}`, btn)) { dirty = false; $('dlg').close(); } } else edited('tasks', v, 'notes', 'Changes saved');
   } else if (f.id === 'df') {
     const k = $('d-section').value, v = { title: $('d-title').value.trim(), text: $('d-text').value.trim(), section: k === '+' ? $('d-name').value.trim().replace(/[,\s]+/g, ' ') : k, decided: $('d-decided').checked };
     if (!v.section || /^pitch$/i.test(v.section)) { toast('Give the new section a name.'); return; } if (v.title) edited('design', v, 'text', 'Changes saved');
@@ -189,7 +192,7 @@ addEventListener('submit', async ev => {
     else { const n = open.n; await save(btn, async () => { Object.assign(spr(n), await store.update('sprints', n, v)); sortSprints(); }, 'Sprint saved'); }
   } else if (f.dataset.quick) {
     const i = f.querySelector('input'), title = i.value.trim(), q = f.dataset.quick; if (!title) return;
-    const ok = q === 'pitch' ? await create('design', { title, section: 'pitch' }, 'Saved', btn) : q[0] === 'd' ? await create('design', { title, section: q.slice(1) }, 'Note added. Open it to say more', btn) : await create('tasks', { title, sprint: q === 'task' ? sprint : +q.slice(1) || null }, 'Task added', btn);
+    const ok = q === 'pitch' ? await create('design', { title, section: 'pitch' }, 'Saved', btn) : q[0] === 'd' ? await create('design', { title, section: q.slice(1) }, 'Note added. Open it to say more', btn) : await create('tasks', { title, team: !!btn.dataset.team, sprint: q === 'task' ? sprint : +q.slice(1) || null }, btn.dataset.team ? 'To-do added' : 'Game task added. An agent can pick it up', btn);
     if (ok) document.querySelector(`[data-quick="${CSS.escape(q)}"] input`)?.focus();
   } else if (f.id === 'cf') {
     const i = $('c-t'), n = open.n; btn.disabled = true;
@@ -206,8 +209,12 @@ addEventListener('input', e => {
   if (e.target.closest('#ef,#df,#pf,#sf')) dirty = true; if (e.target.type === 'date') hint(); if (e.target.id === 'd-section') { const on = e.target.value === '+'; $('d-new').hidden = !on; $('d-name').required = on; if (on) $('d-name').focus(); } if (e.target.form?.id === 'ci') { draft = { ...draft, date: localDay(), [e.target.name]: e.target.value }; try { localStorage.setItem('checkin-draft', JSON.stringify(draft)); } catch {} } });
 addEventListener('change', e => {
   const a = e.target.dataset.assign, m = e.target.matches('select[data-spot]') && e.target.dataset.spot, v = e.target.value;
-  if (a) change(+a, { owner: v || null }, v ? `${person(v).name} is on it` : 'Nobody is on it now'); else if (m) change(+m, spot(v), `Moved to ${spotName(v)}`);
+  if (a) change(+a, { owner: v || null }, v ? `${person(v).name} is on it` : 'Nobody is on it now'); else if (m) place(+m, v);
+  else if (e.target.id === 'e-spot') { const idea = v === 'idea'; $('e-type').hidden = idea; document.getElementsByName('type').forEach(x => x.required = !idea); }
+  else if (e.target.name === 'type') $('e-agent').hidden = v !== 'game';
 });
+// An idea that gets picked for a sprint needs one answer first: is it for the game, or for us?
+const place = (n, to) => { const t = S.tasks.find(t => t.n === n); if (t.idea && to !== 'idea') { draw(); edit(t, { ...spot(to), team: undefined }); } else change(n, spot(to), `Moved to ${spotName(to)}`); };
 $('dlg').addEventListener('cancel', e => { if (dirty) { e.preventDefault(); close(); } });
 addEventListener('click', async e => {
   const q = s => e.target.closest?.(s), by = n => S.tasks.find(t => t.n === +n); let b;
@@ -216,7 +223,7 @@ addEventListener('click', async e => {
   if ((b = q('[data-open],[data-note],[data-totask]')) && $('dlg').open && dirty) { dirty = false; toast('You have changes that are not saved. Save them first, or press again to drop them.'); }
   else if (b = q('[data-open]')) edit(by(b.dataset.open));
   else if (b = q('[data-note]')) editNote(noteBy(+b.dataset.note));
-  else if (b = q('[data-totask]')) { const d = noteBy(+b.dataset.totask); newTask({ title: d.title, notes: d.text, design: d.n, idea: false, sprint: sprintNow()?.n ?? null }); }
+  else if (b = q('[data-totask]')) { const d = noteBy(+b.dataset.totask); newTask({ title: d.title, notes: d.text, design: d.n, idea: false, team: false, sprint: sprintNow()?.n ?? null }); }
   else if (q('[data-pitch]')) editPitch();
   else if (q('[data-words]')) { $('e-show').hidden = true; $('e-words').hidden = false; $('e-notes').focus(); }
   else if (q('[data-sprint-new]')) newSprint();
@@ -248,7 +255,7 @@ addEventListener('drop', e => {
   const l = target(e); if (!l) return; e.preventDefault(); const n = held, t = [...S.tasks, ...S.design].find(t => t.n === n), d = l.dataset;
   if ('section' in d) { if (t.section !== d.section) change(n, { section: d.section }, `Moved to ${cap(d.section)}`); }
   else if ('lane' in d) { if (t.status !== d.lane) change(n, { status: d.lane, ...(d.lane === 'done' ? { stuck: false } : {}) }, `Moved to ${laneName(d.lane)}`); }
-  else { const to = d.sprint || d.spot; if (to ? t.sprint !== +to || t.idea : t.sprint) change(n, spot(to), `Moved to ${spotName(to)}`); }
+  else { const to = d.sprint || d.spot; if (to ? t.sprint !== +to || t.idea : t.sprint) place(n, to); }
 });
 const goHash = () => { const h = location.hash.slice(1); tab = TABS.some(t => t[0] === h) ? h : 'board'; draw(); scrollTo(0, 0); };
 addEventListener('hashchange', goHash); document.addEventListener('visibilitychange', () => refresh());

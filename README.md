@@ -2,7 +2,8 @@
 
 The name is a placeholder until we pick the game.
 
-- [Tasks](../../issues) · [The four weeks](../../milestones) · [Ideas list](../../issues?q=is%3Aopen+label%3Aidea)
+- [Game tasks](../../issues)
+- The team's to-dos, ideas, week plans and check-ins are on the private dashboard
 
 ## Making something
 
@@ -19,25 +20,11 @@ Every time the game changes, a robot packs it into `game.zip`, the one file itch
 
 The entry form also asks what we used, so we keep two lists: [AI tools](AI-TOOLS.md) and [borrowed assets](ASSETS.md).
 
-## Every day
-
-Add a comment to this week's [Daily check-ins](../../issues?q=is%3Aopen+label%3Acheck-in) issue:
-
-```
-Did:
-Next:
-Blocked:
-```
-
-## Once a week
-
-Open this week's [Weekly session](../../issues?q=is%3Aopen+label%3A%22weekly+session%22) issue, play the game together, and pick next week's few things.
-
 ## Where things go
 
 | You have | Do this |
 | --- | --- |
-| A new idea | [New issue](../../issues/new/choose), "New idea". It waits on the list until the weekly session. |
+| A new idea | Put it on the Ideas list in the dashboard. |
 | A bug | New issue, "Something is broken". |
 | A task you are starting | Tell Claude which one. It puts your name on it and changes its label to `status: doing`. |
 | A task you are stuck on | `status: blocked`, and say why in a comment. |

@@ -1,5 +1,5 @@
 // Where the data comes from. Live talks to this site's own server, which talks to GitHub.
-// Demo starts from sample.json, a copy of the real tasks, and keeps changes in memory so the screens can be tried without signing in.
+// Demo starts from sample.json if there is one (it is never saved to GitHub), and keeps changes in memory so the screens can be tried without signing in.
 const liveStore = (() => {
   const call = async (method, path, body) => {
     let r;
@@ -15,11 +15,12 @@ const liveStore = (() => {
   };
 })();
 const demoStore = () => {
+  const EMPTY = { me: 'you', people: [{ login: 'you', name: 'You' }], tasks: [], design: [], sprints: [], checkins: [], playUrl: '', repoUrl: '' };
   let s; const notes = {};
   let next = 9000; const copy = x => JSON.parse(JSON.stringify(x));
   return {
-    load: async () => copy(s ||= await (await fetch('sample.json')).json()),
-    create: async (k, x) => { const base = { tasks: { notes: '', folder: '', design: null, owner: null, sprint: null, status: 'todo', stuck: false, idea: false, must: false, kind: '' }, design: { text: '', decided: false }, sprints: { goal: '', done: false } }[k], y = { n: next++, by: s.me, comments: 0, url: '', ...base, ...x }; s[k].push(y); return copy(y); },
+    load: async () => copy(s ||= await fetch('sample.json').then(r => r.json()).catch(() => EMPTY)),
+    create: async (k, x) => { const base = { tasks: { notes: '', folder: '', design: null, owner: null, sprint: null, status: 'todo', stuck: false, idea: false, team: false, must: false, kind: '' }, design: { text: '', decided: false }, sprints: { goal: '', done: false } }[k], y = { n: next++, by: s.me, comments: 0, url: '', ...base, ...x }; s[k].push(y); return copy(y); },
     update: async (k, n, { before, ...p }) => copy(Object.assign(s[k].find(x => x.n === n), p)),
     remove: async (k, n) => { s[k] = s[k].filter(x => x.n !== n); return {}; },
     comments: async n => copy(notes[n] || []),
