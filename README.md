@@ -8,7 +8,7 @@ The name is a placeholder until we pick the game.
 
 1. Start a new Claude session on this repo and say what you want to make.
 2. Try it. Ask for changes until you like it.
-3. Type `/ship`. Claude sends it in, a robot checks that the game still starts, and it goes live by itself.
+3. Type `/ship`. Claude sends it in, a robot checks that the game still starts, and it goes live by itself. If you and somebody else changed the same thing, Claude stops and shows you both versions. Go talk to them, pick together, and tell Claude what you decided.
 4. Start a new session for the next thing.
 
 If something you shipped broke the game, type `/oops`. Nothing is ever lost.
@@ -33,6 +33,6 @@ Open this week's [Weekly session](../../issues?q=is%3Aopen+label%3A%22weekly+ses
 | --- | --- |
 | A new idea | [New issue](../../issues/new/choose), "New idea". It waits on the list until the weekly session. |
 | A bug | New issue, "Something is broken". |
-| A task you are starting | Put your name on it and change its label to `status: doing`. |
+| A task you are starting | Tell Claude which one. It puts your name on it and changes its label to `status: doing`. |
 | A task you are stuck on | `status: blocked`, and say why in a comment. |
 | A task you finished | `status: ready to check`. The other person tries it, then closes it. |
