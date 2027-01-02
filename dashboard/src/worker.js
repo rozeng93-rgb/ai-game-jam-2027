@@ -1,6 +1,7 @@
 // The dashboard's server. It signs people in with their own GitHub account and talks to GitHub for them.
 // No GitHub token ever reaches the page: each person's token lives encrypted in an HttpOnly cookie.
-import { LABEL, isTask, isNote, isGone, isDay, toTask, toIssuePatch, toNote, toNotePatch, noteLabels, gamePage, workOn, toSprints, sprintBody, joinBody, splitBody, labelsFor, extrasFor, checkinBody, parseCheckin } from './map.js';
+import { LABEL, isTask, isGone, isDay, toTask, toIssuePatch, workOn, toSprints, sprintBody, joinBody, splitBody, labelsFor, extrasFor } from './map.js';
+import { privateStore, isPrivate, isNoteNumber } from './private.js';
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -16,7 +17,7 @@ const json = (data, status = 200) => Response.json(data, { status, headers: { 'c
 const fail = (status, message, extra) => Object.assign(new Error(message), { status, extra });
 const go = (to, ...cookies) => { const h = new Headers({ location: to, 'cache-control': 'no-store' }); cookies.forEach(c => h.append('set-cookie', c)); return new Response(null, { status: 302, headers: h }); };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const page = (title, body, status = 200) => new Response(`<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(title)}</title><link rel="stylesheet" href="/style.css"><body class="sea"><main class="wrap" style="max-width:640px;padding-top:10vh"><div style="background:var(--bg);border-radius:18px;padding:28px"><h1 style="font-size:28px;margin-bottom:12px">${esc(title)}</h1>${body}</div></main>`, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+const page = (title, body, status = 200) => new Response(`<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(title)}</title><link rel="stylesheet" href="/style.css"><body class="gate"><main class="panel"><h1>${esc(title)}</h1>${body}</main>`, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 
 async function gh(token, method, path, body) {
   const r = await fetch(path.startsWith('https://') ? path : 'https://api.github.com' + path, { method, headers: { ...(token && { authorization: 'Bearer ' + token }), accept: 'application/vnd.github+json', 'user-agent': 'game-jam-dashboard', 'x-github-api-version': '2022-11-28', ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body) });
@@ -54,7 +55,8 @@ export function cleanTask(b) {
   for (const k of ['sprint', 'design']) if (k in b) { if (b[k] !== null && !(Number.isInteger(b[k]) && b[k] > 0)) throw fail(400, `Check the ${k} and try again.`); o[k] = b[k]; }
   if ('status' in b) { if (!['todo', 'doing', 'look', 'done'].includes(b.status)) throw fail(400, 'Pick one of the four columns.'); o.status = b.status; }
   if ('kind' in b) { o.kind = str(b.kind, 30, 'kind of work'); if (!/^[a-z0-9 -]*$/i.test(o.kind)) throw fail(400, 'Check the kind of work and try again.'); }
-  for (const k of ['stuck', 'idea', 'must', 'gone']) if (k in b) o[k] = b[k] === true;
+  for (const k of ['stuck', 'idea', 'must', 'gone', 'team']) if (k in b) o[k] = b[k] === true;
+  if (o.idea) o.team = true; // ideas always stay in the dashboard
   return o;
 }
 export function cleanNote(b) {
@@ -86,73 +88,78 @@ async function api(req, env, url, ses) {
   // Strangers can open issues and comment on a public repo, so only what the team wrote counts.
   const team = (await all(token, `${R}/assignees`)).filter(p => onList(env, p.login)), ours = x => team.some(p => p.login === x.user?.login);
   if (!team.some(p => p.login === login)) throw fail(403, 'Only people invited to the game can use this dashboard.');
-  const sprints = async () => toSprints(await all(token, `${R}/milestones?state=all`));
-  const checkIssues = async () => (await all(token, `${R}/issues?state=all&labels=${encodeURIComponent(LABEL.checkins)}`)).filter(i => !i.pull_request && ours(i));
-  const readCheckins = async issues => (await Promise.all(issues.filter(i => i.comments).map(i => all(token, `${R}/issues/${i.number}/comments`)))).flat().filter(ours).map(parseCheckin).filter(Boolean);
-  const one = async (n, kind) => { const i = await gh(token, 'GET', `${R}/issues/${n}`); if (!kind(i) || !ours(i)) throw fail(404, 'That is not on the dashboard.'); return i; }, either = i => isTask(i) || isNote(i);
-
-  // The one-sentence note doubles as the page that says what the game is, so people and their agents can read it all in one place.
-  const rewritePage = async changed => {
-    try {
-      const notes = (await all(token, `${R}/issues?state=open&labels=design`)).filter(i => isNote(i) && ours(i) && i.number !== changed.n).map(toNote); if (!changed.gone) notes.push(changed);
-      const top = notes.filter(d => d.section === 'pitch').sort((a, b) => a.n - b.n)[0]; if (!top) return;
-      const text = gamePage(notes); if (text !== top.text) await gh(token, 'PATCH', `${R}/issues/${top.n}`, { body: text });
-    } catch (e) { console.error(JSON.stringify({ event: 'game_page', message: e.message })); }
-  };
+  const own = privateStore(env.DB);
+  const sprints = async () => { const [list, mine] = await Promise.all([all(token, `${R}/milestones?state=all`), own.sprints()]); return toSprints(list).map(s => ({ ...s, ...mine[s.n] })); };
+  const one = async n => { if (isPrivate(n)) { const t = await own[isNoteNumber(n) ? 'notes' : 'todos'].one(n); if (!t) throw fail(404, 'That is not on the dashboard.'); return t; }
+    const i = await gh(token, 'GET', `${R}/issues/${n}`); if (!isTask(i) || !ours(i)) throw fail(404, 'That is not on the dashboard.'); return i; };
 
   if (m === 'GET' && path === 'state') {
-    const [every, list] = await Promise.all([all(token, `${R}/issues?state=all`), sprints()]), issues = every.filter(ours), shown = issues.filter(i => !isGone(i)), work = workOn(issues.filter(i => i.pull_request));
-    const checkins = await readCheckins(issues.filter(i => !i.pull_request && i.labels.some(l => l.name === LABEL.checkins)));
-    return json({ me: login, people: team.map(p => ({ login: p.login, name: nameOf(env, p.login) || p.login })), tasks: shown.filter(isTask).map(i => ({ ...toTask(i), work: work[i.number] || null })), design: shown.filter(isNote).map(toNote), sprints: list, checkins: checkins.sort((a, b) => b.at.localeCompare(a.at)), playUrl: env.PLAY_URL || '', repoUrl: `https://github.com/${env.REPO}/issues` });
+    const [every, list, todos, design, checkins, extra, from] = await Promise.all([all(token, `${R}/issues?state=all`), sprints(), own.todos.all(), own.notes.all(), own.checkins(), own.counts(), own.links()]), issues = every.filter(ours), shown = issues.filter(i => !isGone(i)), work = workOn(issues.filter(i => i.pull_request));
+    const counted = x => ({ ...x, design: from[x.n] || null, comments: x.comments + (extra[x.n] || 0) });
+    return json({ me: login, people: team.map(p => ({ login: p.login, name: nameOf(env, p.login) || p.login })), tasks: [...shown.filter(isTask).map(i => counted({ ...toTask(i), team: false, work: work[i.number] || null })), ...todos], design, sprints: list, checkins, playUrl: env.PLAY_URL || '', repoUrl: `https://github.com/${env.REPO}/issues` });
   }
+  // A game task becomes a GitHub issue, which anyone can read and agents build from. A to-do or an idea never leaves the dashboard.
+  const addGame = async t => {
+    let i = await gh(token, 'POST', `${R}/issues`, { title: t.title, body: joinBody(t.notes, t.folder), labels: [...extrasFor(t), ...labelsFor(t)], ...(t.owner && { assignees: [t.owner] }), ...(t.sprint && { milestone: t.sprint }) });
+    if (t.status === 'done') i = await gh(token, 'PATCH', `${R}/issues/${i.number}`, { state: 'closed', state_reason: 'completed' });
+    if (t.design) await own.link(i.number, t.design);
+    return { ...toTask(i), design: t.design || null, team: false };
+  };
   if (m === 'POST' && path === 'tasks') {
     const t = { notes: '', folder: '', design: null, owner: null, sprint: null, status: 'todo', stuck: false, idea: false, must: false, kind: '', ...cleanTask(body) };
     if (!t.title) throw fail(400, 'Give the task a title.');
-    let i = await gh(token, 'POST', `${R}/issues`, { title: t.title, body: joinBody(t.notes, t.folder, t.design), labels: [...extrasFor(t), ...labelsFor(t)], ...(t.owner && { assignees: [t.owner] }), ...(t.sprint && { milestone: t.sprint }) });
-    if (t.status === 'done') i = await gh(token, 'PATCH', `${R}/issues/${i.number}`, { state: 'closed', state_reason: 'completed' });
-    return json(toTask(i), 201);
+    if (typeof body.team !== 'boolean' && !t.idea) throw fail(400, 'Choose game task or team to-do.');
+    return json(t.team ? await own.todos.add({ ...t, by: login }) : await addGame(t), 201);
   }
   if (m === 'POST' && path === 'design') {
     const d = { text: '', section: 'the idea', decided: false, ...cleanNote(body) }; if (!d.title) throw fail(400, 'Write the note first.');
-    const note = toNote(await gh(token, 'POST', `${R}/issues`, { title: d.title, body: d.text, labels: noteLabels(d) })); await rewritePage(note); return json(note, 201);
+    return json(await own.notes.add({ ...d, by: login }), 201);
   }
   let hit;
   if ((hit = /^(tasks|design)\/(\d+)$/.exec(path)) && m === 'PATCH') {
     const task = hit[1] === 'tasks', patch = (task ? cleanTask : cleanNote)(body); if (!Object.keys(patch).length) throw fail(400, 'Nothing to change.');
-    const i = await one(hit[2], task ? isTask : isNote); unseen(body, task ? splitBody(i.body).notes : toNote(i).text);
-    const saved = await gh(token, 'PATCH', `${R}/issues/${hit[2]}`, (task ? toIssuePatch : toNotePatch)(i, patch));
-    if (!task) await rewritePage(toNote(saved));
-    return json((task ? toTask : toNote)(saved));
+    if (task === isNoteNumber(hit[2]) || (!task && !isPrivate(hit[2]))) throw fail(404, 'That is not on the dashboard.');
+    const i = await one(hit[2]), old = isPrivate(hit[2]) ? i : { ...toTask(i), design: (await own.links())[i.number] || null, team: false }; unseen(body, task ? old.notes : old.text);
+    if (!task) return json(await own.notes.change(old.n, patch));
+    if (old.team) {
+      if (patch.team !== false) return json(await own.todos.change(old.n, patch));
+      const t = await addGame({ ...old, ...patch, idea: false }); await own.moveComments(old.n, t.n); await own.todos.change(old.n, { gone: true });
+      return json({ ...t, comments: old.comments }); // comments written in private stay private
+    }
+    if (patch.team) {
+      const t = await own.todos.add({ ...old, ...patch, by: old.by }); for (const c of await all(token, `${R}/issues/${old.n}/comments`)) if (ours(c)) await own.comment(t.n, c.user.login, c.body, c.created_at);
+      await own.moveComments(old.n, t.n); await gh(token, 'PATCH', `${R}/issues/${old.n}`, { state: 'closed', state_reason: 'not_planned' }); return json(await own.todos.one(t.n));
+    }
+    if (patch.design) await own.link(old.n, patch.design);
+    const send = toIssuePatch(i, patch), saved = Object.keys(send).length ? await gh(token, 'PATCH', `${R}/issues/${hit[2]}`, send) : i;
+    return json({ ...toTask(saved), design: patch.design || old.design, team: false });
   }
   if (hit = /^(?:tasks|design)\/(\d+)\/comments$/.exec(path)) {
     const shape = c => ({ id: c.id, login: c.user?.login, text: c.body, at: c.created_at });
-    if (m === 'GET') { await one(hit[1], either); return json((await all(token, `${R}/issues/${hit[1]}/comments`)).filter(ours).map(shape)); }
-    if (m === 'POST') { const text = str(body.text, 5000, 'comment'); if (!text) throw fail(400, 'Write the comment first.'); await one(hit[1], either); return json(shape(await gh(token, 'POST', `${R}/issues/${hit[1]}/comments`, { body: text })), 201); }
+    if (m === 'GET') { await one(hit[1]); const mine = (await own.comments(hit[1])).map(c => ({ ...c, id: 'p' + c.id })); return json(isPrivate(hit[1]) ? mine : [...mine, ...(await all(token, `${R}/issues/${hit[1]}/comments`)).filter(ours).map(shape)]); }
+    if (m === 'POST') { const text = str(body.text, 5000, 'comment'); if (!text) throw fail(400, 'Write the comment first.'); await one(hit[1]); if (isPrivate(hit[1])) return json(await own.comment(hit[1], login, text), 201); return json(shape(await gh(token, 'POST', `${R}/issues/${hit[1]}/comments`, { body: text })), 201); }
   }
   if (m === 'POST' && path === 'sprints') {
     const s = { goal: '', ...cleanSprint(body) }; if (!s.name || !s.start || !s.end) throw fail(400, 'Give the sprint a name, a first day and a last day.');
     if (s.start > s.end) throw fail(400, 'The last day is before the first day.');
-    return json(toSprints([await gh(token, 'POST', `${R}/milestones`, sprintBody(s))])[0], 201);
+    const made = toSprints([await gh(token, 'POST', `${R}/milestones`, sprintBody(s))])[0]; await own.sprint(made.n, s); return json({ ...made, name: s.name, goal: s.goal }, 201);
   }
   if (hit = /^sprints\/(\d+)$/.exec(path)) {
     const old = (await sprints()).find(s => s.n === +hit[1]); if (!old) throw fail(404, 'That sprint was removed.');
-    if (m === 'DELETE') { await gh(token, 'DELETE', `${R}/milestones/${old.n}`); return json({}); } // its tasks stay, outside any sprint
+    if (m === 'DELETE') { await gh(token, 'DELETE', `${R}/milestones/${old.n}`); await own.dropSprint(old.n); return json({}); } // its tasks stay, outside any sprint
     if (m === 'PATCH') {
       const p = cleanSprint(body), s = { ...old, ...p }; if (!Object.keys(p).length) throw fail(400, 'Nothing to change.');
       if (s.start && s.end && s.start > s.end) throw fail(400, 'The last day is before the first day.');
-      const words = ['name', 'goal', 'start', 'end'].some(k => k in p);
-      return json(toSprints([await gh(token, 'PATCH', `${R}/milestones/${old.n}`, { ...(words && sprintBody(s)), ...('done' in p && { state: p.done ? 'closed' : 'open' }) })])[0]);
+const days = 'start' in p || 'end' in p, send = { ...(days && sprintBody(s)), ...('done' in p && { state: p.done ? 'closed' : 'open' }) };
+      if ('name' in p || 'goal' in p) await own.sprint(old.n, s);
+      if (Object.keys(send).length) await gh(token, 'PATCH', `${R}/milestones/${old.n}`, send); return json(s);
     }
   }
   if (m === 'POST' && path === 'checkins') {
     const c = { date: str(body.date, 10, 'date'), did: str(body.did, 400, 'first line'), next: str(body.next, 400, 'second line'), block: str(body.block, 400, 'third line') };
     if (!isDay(c.date)) throw fail(400, 'Check the date and try again.');
     if (!c.did || !c.next) throw fail(400, 'Fill in what you did and what is next.');
-    const [issues, list] = await Promise.all([checkIssues(), sprints()]), mine = (await readCheckins(issues)).find(x => x.login === login && x.date === c.date);
-    if (mine) return json(parseCheckin(await gh(token, 'PATCH', `${R}/issues/comments/${mine.id}`, { body: checkinBody(c) })), 201);
-    const now = list.find(s => s.start <= c.date && c.date <= s.end), open = issues.filter(i => i.state === 'open');
-    const issue = open.find(i => now && i.milestone?.number === now.n) || open[0] || await gh(token, 'POST', `${R}/issues`, { title: 'Daily check-ins', body: 'The team\'s daily check-ins from the dashboard.', labels: [LABEL.checkins] });
-    return json(parseCheckin(await gh(token, 'POST', `${R}/issues/${issue.number}/comments`, { body: checkinBody(c) })), 201);
+    return json(await own.checkin(login, c), 201);
   }
   throw fail(404, 'That page does not exist.');
 }

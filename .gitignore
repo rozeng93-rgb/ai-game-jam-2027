@@ -3,3 +3,4 @@ dist/
 handin/
 .DS_Store
 .env*
+dashboard/public/sample.json

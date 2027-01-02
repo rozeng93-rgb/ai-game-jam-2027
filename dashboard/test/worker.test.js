@@ -1,5 +1,8 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
+import fs from 'node:fs'; import { DatabaseSync } from 'node:sqlite';
 import worker, { seal, unseal } from '../src/worker.js';
+// A stand-in for Cloudflare D1, on a real SQLite database.
+const d1 = () => { const db = new DatabaseSync(':memory:'); db.exec(fs.readFileSync(new URL('../schema.sql', import.meta.url), 'utf8')); const prepare = sql => ({ bind: (...v) => ({ all: async () => ({ results: db.prepare(sql).all(...v) }), run: async () => db.prepare(sql).run(...v) }) }); return { prepare, batch: async l => { for (const q of l) await q.run(); } }; };
 const O = 'https://dash.test', KEY = 'k'.repeat(40), REPO = 'o/r';
 function world({ push = true } = {}) {
   const ms = [1, 2, 3, 4].map(i => ({ number: i, title: `Week ${i}: x`, state: 'open', due_on: `2027-01-${String(i * 7).padStart(2, '0')}T08:00:00Z` }));
@@ -23,7 +26,7 @@ function world({ push = true } = {}) {
     if (h = /^\/issues\/(\d+)$/.exec(p)) { const i = w.issues.find(i => i.number == h[1]); return m === 'PATCH' ? J(apply(i, b)) : J(i); }
     return J({ message: 'Not Found' }, 404);
   };
-  w.env = { REPO, TEAM: 'Hux=Hux H, owner-x', SESSION_KEY: KEY, SETUP_KEY: 'setup-secret', CONFIG: { get: async k => w.kv.get(k) ?? null, put: async (k, v) => void w.kv.set(k, v) }, ASSETS: { fetch: async () => new Response('page') } };
+  w.env = { DB: d1(), REPO, TEAM: 'Hux=Hux H, owner-x', SESSION_KEY: KEY, SETUP_KEY: 'setup-secret', CONFIG: { get: async k => w.kv.get(k) ?? null, put: async (k, v) => void w.kv.set(k, v) }, ASSETS: { fetch: async () => new Response('page') } };
   return w;
 }
 const ready = async o => { const w = world(o); w.kv.set('app', await seal({ client_id: 'cid', client_secret: 'csec', slug: 'jam', exp: 8e15 }, KEY, 'app')); w.cookie = '__Host-session=' + await seal({ token: 'ghu_secret', login: 'hux', exp: Date.now() + 1e6 }, KEY, 'session'); return w; };
@@ -32,10 +35,10 @@ const call = (w, m, p, b, h = {}) => worker.fetch(new Request(O + p, { method: m
 test('state shows tasks without check-in issues or PRs, and no token', async () => { const w = await ready(), r = await call(w, 'GET', '/api/state'), t = await r.text(), s = JSON.parse(t); assert.deepEqual(s.tasks.map(t => t.n), [1, 3]); assert.equal(s.people[0].name, 'Hux H'); assert.ok(!t.includes('ghu_')); });
 test('signed out, forged and expired sessions are refused', async () => { const w = await ready(); for (const c of ['', '__Host-session=a.b', '__Host-session=' + await seal({ token: 't', exp: 1 }, KEY, 'session'), '__Host-session=' + await seal({ token: 't', exp: 8e15 }, 'other', 'session'), '__Host-session=' + await seal({ token: 't', login: 'hux', exp: 8e15 }, KEY, 'login')]) { w.cookie = c; assert.equal((await call(w, 'GET', '/api/state')).status, 401); } });
 test('writes from another site are refused', async () => { const w = await ready(); assert.equal((await call(w, 'PATCH', '/api/tasks/1', { status: 'done' }, { origin: 'https://evil.test' })).status, 403); assert.ok(!w.calls.some(c => c[0] === 'PATCH')); });
-test('move, pick an idea, add a task', async () => { const w = await ready(); let t = await (await call(w, 'PATCH', '/api/tasks/1', { status: 'look' })).json(); assert.equal(t.status, 'look'); assert.deepEqual(w.issues[0].labels.map(l => l.name), ['area: gameplay', 'status: ready to check']); t = await (await call(w, 'PATCH', '/api/tasks/3', { sprint: 2, idea: false })).json(); assert.deepEqual([t.sprint, t.idea], [2, false]); const r = await call(w, 'POST', '/api/tasks', { title: 'Jump', sprint: 1, owner: 'hux', folder: 'features/player' }); assert.equal(r.status, 201); t = await r.json(); assert.deepEqual([t.owner, t.sprint, t.folder, t.status], ['hux', 1, 'features/player', 'todo']); });
+test('move, pick an idea, add a task', async () => { const w = await ready(); let t = await (await call(w, 'PATCH', '/api/tasks/1', { status: 'look' })).json(); assert.equal(t.status, 'look'); assert.deepEqual(w.issues[0].labels.map(l => l.name), ['area: gameplay', 'status: ready to check']); const r = await call(w, 'POST', '/api/tasks', { team: false, title: 'Jump', sprint: 1, owner: 'hux', folder: 'features/player' }); assert.equal(r.status, 201); t = await r.json(); assert.deepEqual([t.owner, t.sprint, t.folder, t.status], ['hux', 1, 'features/player', 'todo']); });
 test('bad values never reach GitHub', async () => { const w = await ready(); for (const b of [{ status: 'x' }, { sprint: -9 }, { sprint: 'x' }, { owner: '../x' }, { title: '' }, {}]) assert.equal((await call(w, 'PATCH', '/api/tasks/1', b)).status, 400); assert.ok(!w.calls.some(c => c[0] === 'PATCH')); });
 test('check-in issues cannot be edited as tasks', async () => { const w = await ready(); assert.equal((await call(w, 'PATCH', '/api/tasks/2', { status: 'done' })).status, 404); });
-test('a second check-in on one day replaces the first', async () => { const w = await ready(), c = { date: '2027-01-02', did: 'a', next: 'b', block: '' }; await call(w, 'POST', '/api/checkins', c); await call(w, 'POST', '/api/checkins', { ...c, did: 'z' }); assert.equal(w.comments[2].length, 1); assert.match(w.comments[2][0].body, /^<!-- check-in 2027-01-02 -->\nDid: z\nNext: b\nBlocked: nothing$/); const s = await (await call(w, 'GET', '/api/state')).json(); assert.equal(s.checkins[0].did, 'z'); });
+test('a second check-in on one day replaces the first, and GitHub never hears of it', async () => { const w = await ready(), c = { date: '2027-01-02', did: 'a', next: 'b', block: '' }; await call(w, 'POST', '/api/checkins', c); await call(w, 'POST', '/api/checkins', { ...c, did: 'z' }); const s = await (await call(w, 'GET', '/api/state')).json(); assert.deepEqual(s.checkins.map(c => [c.login, c.did]), [['hux', 'z']]); assert.ok(w.calls.every(c => c[0] === 'GET')); });
 test('sprint goal closes its milestone and keeps its words', async () => { const w = await ready(); await call(w, 'PATCH', '/api/sprints/1', { done: true }); assert.equal((await (await call(w, 'GET', '/api/state')).json()).sprints[0].done, true); });
 const signIn = async w => { const a = await call(w, 'GET', '/login'), st = new URL(a.headers.get('location')).searchParams.get('state'); w.cookie = a.headers.get('set-cookie').split(';')[0]; return [st, await call(w, 'GET', `/callback?code=abc&state=${st}`)]; };
 test('sign-in works for the team and keeps the token hidden', async () => { const w = await ready(), [, r] = await signIn(w); assert.equal(r.status, 302); const c = r.headers.get('set-cookie'); assert.match(c, /HttpOnly/); assert.ok(!c.includes('ghu_')); });
@@ -67,12 +70,31 @@ test('add, change and remove a sprint; its tasks stay', async () => {
   const w = await ready(), s = await (await call(w, 'POST', '/api/sprints', { name: 'Polish', goal: 'Shiny', start: '2027-01-29', end: '2027-01-30' })).json(); assert.deepEqual([s.n, s.start, s.end, s.goal], [5, '2027-01-29', '2027-01-30', 'Shiny']);
   assert.equal((await (await call(w, 'PATCH', '/api/sprints/5', { end: '2027-02-02' })).json()).end, '2027-02-02'); assert.equal((await call(w, 'PATCH', '/api/sprints/5', { end: '2027-01-02' })).status, 400); assert.equal((await call(w, 'POST', '/api/sprints', { name: 'x', start: '2027-02-31', end: '2027-03-01' })).status, 400);
   assert.equal((await call(w, 'DELETE', '/api/sprints/1', {})).status, 200); const t = await (await call(w, 'GET', '/api/state')).json(); assert.equal(t.sprints.length, 4); assert.equal(t.tasks[0].sprint, null);
-  assert.equal((await call(w, 'POST', '/api/checkins', { date: '2027-01-02', did: 'a', next: 'b', block: '' })).status, 201); assert.equal(w.comments[2].length, 1);
+  assert.ok(!/Polish|Shiny/.test(JSON.stringify(w.calls.map(c => c[2]))));
 });
-test('design notes save, and the game page follows them', async () => {
-  const w = await ready(), p = await (await call(w, 'POST', '/api/design', { title: 'Hop between islands', section: 'pitch' })).json(), d = await (await call(w, 'POST', '/api/design', { title: 'One button', section: 'how it plays', text: 'Press' })).json();
-  const page = () => w.issues.find(i => i.number === p.n).body; assert.match(page(), /Nothing is decided yet[\s\S]*One button/);
-  await call(w, 'PATCH', '/api/design/' + d.n, { decided: true }); assert.match(page(), /\*\*One button\*\*/); const s = await (await call(w, 'GET', '/api/state')).json(); assert.equal(s.design.length, 2); assert.ok(!s.tasks.some(t => t.n === d.n));
-  const t = await (await call(w, 'POST', '/api/tasks', { title: 'Build it', design: d.n })).json(); assert.equal(t.design, d.n); await call(w, 'PATCH', '/api/design/' + d.n, { gone: true }); assert.ok(!page().includes('One button'));
+test('design notes never reach GitHub, not even through a task made from one', async () => {
+  const w = await ready(), p = await body(w, 'POST', '/api/design', { title: 'SECRET game', section: 'pitch' }), d = await body(w, 'POST', '/api/design', { title: 'SECRET note', section: 'how it plays', text: 'SECRET' }); assert.ok(p.n > 2e6 && d.by === 'hux');
+  assert.equal((await body(w, 'PATCH', '/api/design/' + d.n, { decided: true, text: 'SECRET 2', before: 'SECRET' })).decided, true); assert.equal((await call(w, 'PATCH', '/api/design/' + d.n, { text: 'x', before: 'SECRET' })).status, 409); await call(w, 'POST', `/api/design/${d.n}/comments`, { text: 'SECRET' });
+  const t = await body(w, 'POST', '/api/tasks', { title: 'Build it', team: false, design: d.n }); assert.equal(t.design, d.n); assert.ok(!sent(w).includes('SECRET') && !sent(w).includes(d.n)); assert.equal((await body(w, 'PATCH', '/api/tasks/' + t.n, { status: 'doing' })).design, d.n);
+  const s = await body(w, 'GET', '/api/state'); assert.deepEqual(s.design.map(x => [x.title, x.comments]), [['SECRET game', 0], ['SECRET note', 1]]); assert.equal(s.tasks.find(x => x.n === t.n).design, d.n); await call(w, 'PATCH', '/api/design/' + d.n, { gone: true }); assert.equal((await body(w, 'GET', '/api/state')).design.length, 1);
+  for (const [a, b] of [['tasks', d.n], ['design', 1], ['design', t.n]]) assert.equal((await call(w, 'PATCH', `/api/${a}/${b}`, { title: 'x' })).status, 404);
 });
 test('nobody overwrites words they have not seen', async () => { const w = await ready(); await call(w, 'PATCH', '/api/tasks/1', { notes: 'from Hux', before: '' }); const r = await call(w, 'PATCH', '/api/tasks/1', { notes: 'from Duv', before: '' }); assert.equal(r.status, 409); assert.equal(w.issues[0].body, 'from Hux'); });
+const body = async (w, ...a) => (await call(w, ...a)).json(), sent = w => JSON.stringify(w.calls.filter(c => c[0] !== 'GET').map(c => c[2]));
+test('to-dos and ideas never reach GitHub', async () => {
+  const w = await ready(), t = await body(w, 'POST', '/api/tasks', { title: 'SECRET', team: true, sprint: 1, owner: 'hux' }), i = await body(w, 'POST', '/api/tasks', { title: 'SECRET idea', idea: true }); assert.ok(t.n > 1e6 && i.team && i.idea);
+  const u = await body(w, 'PATCH', '/api/tasks/' + t.n, { status: 'doing', owner: null, notes: 'SECRET', before: '' }); assert.deepEqual([u.status, u.owner, u.sprint, u.by], ['doing', null, 1, 'hux']); assert.equal((await call(w, 'PATCH', '/api/tasks/' + t.n, { notes: 'x', before: 'old' })).status, 409);
+  await call(w, 'POST', `/api/tasks/${t.n}/comments`, { text: 'SECRET' }); assert.equal((await body(w, 'GET', `/api/tasks/${t.n}/comments`))[0].text, 'SECRET');
+  const s = await body(w, 'GET', '/api/state'); assert.deepEqual(s.tasks.filter(x => x.team).map(x => [x.title, x.comments]), [['SECRET', 1], ['SECRET idea', 0]]); await call(w, 'PATCH', '/api/tasks/' + i.n, { gone: true }); assert.equal((await body(w, 'GET', '/api/state')).tasks.filter(x => x.team).length, 1);
+  assert.ok(w.calls.every(c => c[0] === 'GET')); assert.equal((await call(w, 'POST', '/api/tasks', { title: 'x' })).status, 400); assert.equal((await call(w, 'PATCH', '/api/tasks/1000099', { title: 'x' })).status, 404);
+});
+test('an idea can become a game task, and its private comments stay private', async () => {
+  const w = await ready(), i = await body(w, 'POST', '/api/tasks', { title: 'Boss', idea: true }); await call(w, 'POST', `/api/tasks/${i.n}/comments`, { text: 'SECRET' });
+  const t = await body(w, 'PATCH', '/api/tasks/' + i.n, { idea: false, team: false, sprint: 2 }); assert.deepEqual([t.n < 1e6, t.title, t.sprint, t.idea, t.team, t.comments], [true, 'Boss', 2, false, false, 1]); assert.ok(!sent(w).includes('SECRET'));
+  assert.equal((await body(w, 'GET', `/api/tasks/${t.n}/comments`))[0].text, 'SECRET'); assert.equal((await body(w, 'GET', '/api/state')).tasks.filter(x => x.title === 'Boss' && x.n !== 3).length, 1);
+});
+test('a game task can come off GitHub, with its comments', async () => {
+  const w = await ready(); await call(w, 'POST', '/api/tasks/1/comments', { text: 'hi' }); const t = await body(w, 'PATCH', '/api/tasks/1', { team: true });
+  assert.deepEqual([t.n > 1e6, t.title, t.sprint, t.kind, t.comments], [true, 'Walk', 1, 'gameplay', 1]); assert.deepEqual([w.issues[0].state, w.issues[0].state_reason], ['closed', 'not_planned']);
+});
+test('removing a sprint frees its to-dos', async () => { const w = await ready(), t = await body(w, 'POST', '/api/tasks', { title: 'x', team: true, sprint: 2 }); await call(w, 'DELETE', '/api/sprints/2', {}); assert.equal((await body(w, 'GET', '/api/state')).tasks.find(x => x.n === t.n).sprint, null); });
