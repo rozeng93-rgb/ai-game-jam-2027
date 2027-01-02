@@ -1,18 +1,15 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Game jam dashboard</title>
-<meta name="claude:search" content="A task board for a small team designing and making a game together. An illustrated, gently animated sea map shows one island per sprint and a boat at today. Below it people write and agree on design notes, turn them into tasks, drag tasks across a board, plan sprints, collect ideas and post a daily check-in. Similar to GitHub Projects, Trello or a kanban board.">
+<meta name="claude:search" content="A task board for a small team making a game together. A dark berry side menu shows the screens, who is on what and the days left. A slim calendar shows one block per sprint. People drag tasks across a board, write and agree on design notes, turn them into tasks, plan sprints, collect ideas and post a daily check-in. Similar to GitHub Projects, Trello or a kanban board.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="data-source" content="live">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=Titan+One&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800;900&family=Red+Hat+Text:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="motion.css"></head><body>
-<div id="note" hidden></div>
-<header class="sea"><div class="wrap top"><h1>Game jam dashboard</h1><a class="btn" id="play" target="_blank" rel="noopener" hidden>Play the latest version</a><button class="btn main" id="new">Add a task</button></div>
-<div class="map" id="map"></div></header>
-<section class="wrap goal" id="goal"></section>
-<nav aria-label="Views"><div class="wrap" id="tabs"></div></nav>
-<main class="wrap" id="view"><p class="empty">Loading your game from GitHub.</p></main>
-<footer class="wrap foot" id="foot"></footer>
+<aside id="rail"><a id="game" href="#design" hidden></a><nav id="tabs" aria-label="Screens"></nav><section id="crew"></section><p id="left"></p><div id="foot"></div></aside>
+<div id="page"><div id="note" hidden></div>
+<header id="head"></header><div id="strip" role="group" aria-label="Sprints" hidden></div><section id="goal" hidden></section>
+<main id="view"><p class="empty">Loading your tasks.</p></main><footer id="end"></footer></div>
 <dialog id="dlg" aria-labelledby="dt"></dialog>
 <div id="toast" popover="manual" role="status" hidden></div>
 <script src="motion.js"></script><script src="store.js"></script><script src="app.js"></script>

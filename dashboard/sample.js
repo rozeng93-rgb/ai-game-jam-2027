@@ -1,0 +1,6 @@
+// Writes public/sample.json: what the dashboard would show right now, read from GitHub. Run: node sample.js
+import fs from 'node:fs'; import { execFileSync } from 'node:child_process'; import { LABEL, isTask, isNote, isGone, toTask, toNote, toSprints, workOn } from './src/map.js';
+const repo = 'rozeng93-rgb/ai-game-jam-2027', get = p => JSON.parse(execFileSync('gh', ['api', `repos/${repo}/${p}`], { encoding: 'utf8' }));
+const team = { 'rozeng93-rgb': 'Duv', Hux91: 'Hux', emboiko: 'Ed' }, every = get('issues?state=all&per_page=100').filter(i => team[i.user.login]), shown = every.filter(i => !isGone(i)), work = workOn(every.filter(i => i.pull_request));
+if (every.some(i => i.comments && i.labels.some(l => l.name === LABEL.checkins))) console.warn('There are check-ins on GitHub that this copy leaves out.');
+fs.writeFileSync(new URL('public/sample.json', import.meta.url), JSON.stringify({ me: 'rozeng93-rgb', people: Object.entries(team).map(([login, name]) => ({ login, name })), tasks: shown.filter(isTask).map(i => ({ ...toTask(i), work: work[i.number] || null })), design: shown.filter(isNote).map(toNote), sprints: toSprints(get('milestones?state=all&per_page=100')), checkins: [], playUrl: 'https://rozeng93-rgb.github.io/ai-game-jam-2027/', repoUrl: '' }, null, 1) + '\n');

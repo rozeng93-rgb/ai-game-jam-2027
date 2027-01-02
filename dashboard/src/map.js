@@ -25,7 +25,7 @@ export const sprintBody = s => ({ title: s.name, description: [s.goal, s.start &
 
 const FOLDER = /^\s*(?:[-*]\s*)?\**Folder:?\**:?[ \t]*`?([^`\n]*?)`?[ \t]*$/im, FROM = /^[ \t]*\**From design note:?\**:?[ \t]*#(\d+)[ \t]*$/im;
 export function splitBody(body) {
-  let text = (body || '').replace(/\r/g, ''); const f = FOLDER.exec(text); if (f) text = text.replace(f[0], '');
+  let text = (body || '').replace(/\r/g, '').replace(FOOT, ''); const f = FOLDER.exec(text); if (f) text = text.replace(f[0], '');
   const d = FROM.exec(text); if (d) text = text.replace(d[0], '');
   return { folder: f ? f[1].trim() : '', design: d ? +d[1] : null, notes: text.replace(/\n{3,}/g, '\n\n').trim() };
 }
