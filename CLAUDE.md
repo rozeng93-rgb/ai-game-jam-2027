@@ -5,11 +5,14 @@ Duv and Hux make this browser game and are not developers. Ed is the lead develo
 **Master always boots. Nothing else is sacred.** Do not chase clean code, test coverage or tidy architecture.
 
 - One session makes one thing, on its own branch, and ships it once with `/ship`. Ship at least daily. Afterwards, start a new session.
+- Start every session by reading the "Latest ships to master" note. If you cannot see one, run `bash .claude/hooks/session-start.sh` from this folder first.
+- Before building, find the task for the work. If somebody else already has it, stop and say who, so the two of them can talk. Otherwise claim it: assign the issue to the person you are working with (`gh api user --jq .login`) and run `npm run task N doing`. If there is no task, offer to make one.
+- When two people's work clashes, they decide together by talking. Never settle it for them.
 - Never push to `master`. Every change is a pull request that merges itself once the boot check passes. Nobody has to approve it.
 - If a ship broke the game, use `/oops`.
 - Each feature lives in `game/features/<name>/` and has one owner at a time. Look at the issue and open pull requests before touching somebody else's folder.
 - Change shared scenes, images and sounds in small, separate ships.
-- The team plans on a dashboard that shows the GitHub issues, and does not use GitHub directly. You keep GitHub right for them: run `npm run task N doing` when you start on task N (`blocked` if you get stuck), and put `Task: #N` in the pull request.
+- The team plans on a dashboard that shows the GitHub issues, and does not use GitHub directly. You keep GitHub right for them: run `npm run task N blocked` if you get stuck on task N, and put `Task: #N` in the pull request.
 - What the game is: read the open issue labelled `design: pitch` first. It lists everything decided. Notes labelled `design` without `decided` are still being discussed, so do not build them.
 - Work comes from the GitHub issues in the current sprint's milestone. New ideas become an issue labelled `idea`, and are not built until picked at the weekly session.
 - From January 22, no new features.
