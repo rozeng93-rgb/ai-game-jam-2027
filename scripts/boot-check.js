@@ -1,6 +1,6 @@
 // Opens the built game in a real browser for 10 seconds. Any crash fails the check.
 const { chromium } = require('playwright');
-const { serve } = require('./serve');
+const { serve, BASE } = require('./serve');
 
 const SECONDS = 10;
 
@@ -18,7 +18,7 @@ const SECONDS = 10;
   });
 
   try {
-    await page.goto(origin, { timeout: 30000 });
+    await page.goto(origin + BASE, { timeout: 30000 });
     await new Promise((done) => setTimeout(done, SECONDS * 1000));
     // A frozen game cannot answer this.
     await Promise.race([

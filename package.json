@@ -2,11 +2,15 @@
   "name": "ai-game-jam",
   "private": true,
   "scripts": {
+    "task": "node scripts/task.js",
     "build": "node scripts/build.js",
     "start": "npm run build && node scripts/serve.js",
-    "boot": "npm run build && node scripts/boot-check.js"
+    "zip": "npm run build && node scripts/zip.js",
+    "boot": "npm run zip && node scripts/boot-check.js"
   },
   "devDependencies": {
-    "playwright": "1.63.0"
+    "playwright": "1.63.0",
+    "yauzl": "3.4.0",
+    "yazl": "3.3.1"
   }
 }

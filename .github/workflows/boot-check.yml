@@ -24,6 +24,11 @@ jobs:
         if: github.event_name == 'push'
         with:
           path: dist
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          path: handin/game.zip
+          archive: false
 
   playable-link:
     if: github.event_name == 'push'
