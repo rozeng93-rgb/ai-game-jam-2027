@@ -13,6 +13,12 @@ The name is a placeholder until we pick the game.
 
 If something you shipped broke the game, type `/oops`. Nothing is ever lost.
 
+## Handing it in
+
+Every time the game changes, a robot packs it into `game.zip`, the one file itch.io needs. It stops the change if the ZIP breaks a [jam rule](https://joinaigamejam.com/#/rules) or an [itch.io limit](https://itch.io/docs/creators/html5). To get the file, open the newest green run in [Actions](../../actions) and download `game.zip` at the bottom.
+
+The entry form also asks what we used, so we keep two lists: [AI tools](AI-TOOLS.md) and [borrowed assets](ASSETS.md).
+
 ## Every day
 
 Add a comment to this week's [Daily check-ins](../../issues?q=is%3Aopen+label%3Acheck-in) issue:

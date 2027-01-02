@@ -4,6 +4,9 @@ const http = require('http');
 const path = require('path');
 
 const dist = path.join(__dirname, '..', 'dist');
+// itch.io and the playable link both host the game in a subfolder, so we do too.
+// A path like "/art.png" breaks there. Use "art.png" instead.
+const BASE = '/game/';
 const types = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
   '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -12,9 +15,10 @@ const types = {
 
 function serve(port) {
   const server = http.createServer((req, res) => {
+    if (!req.url.startsWith(BASE)) return res.writeHead(404).end('Not found');
     let file;
     try {
-      file = path.join(dist, decodeURIComponent(req.url.split('?')[0]));
+      file = path.join(dist, decodeURIComponent(req.url.slice(BASE.length - 1).split('?')[0]));
     } catch {
       return res.writeHead(400).end();
     }
@@ -31,8 +35,8 @@ function serve(port) {
   });
 }
 
-module.exports = { serve };
+module.exports = { serve, BASE };
 
 if (require.main === module) {
-  serve(8080).then(() => console.log('Play at http://localhost:8080 (Ctrl+C to stop)'));
+  serve(8080).then(() => console.log(`Play at http://localhost:8080${BASE} (Ctrl+C to stop)`));
 }
