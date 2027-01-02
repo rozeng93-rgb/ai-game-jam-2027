@@ -1,4 +1,5 @@
 node_modules/
 dist/
+handin/
 .DS_Store
 .env*
