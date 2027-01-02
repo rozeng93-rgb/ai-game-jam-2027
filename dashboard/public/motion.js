@@ -16,7 +16,7 @@
   let was = new Map(), view = '';
   const places = () => new Map([...$('view').querySelectorAll('.card,.row')].map(el => { const r = el.getBoundingClientRect(); return [el.dataset.n || el.querySelector('[data-open]')?.dataset.open, { el, x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height, lane: el.closest('.lane')?.dataset.lane }]; }));
   new MutationObserver(() => {
-    const now = places(), name = location.hash + document.querySelector('.isle[aria-pressed=true]')?.dataset.week, fresh = name !== view; let k = 0;
+    const now = places(), name = location.hash + document.querySelector('.isle[aria-pressed=true]')?.dataset.sprint, fresh = name !== view; let k = 0;
     if (!calm.matches) for (const [n, p] of now) {
       const o = was.get(n);
       if (o && !fresh) {
@@ -43,8 +43,6 @@
   const dress = () => {
     const svg = $('map').querySelector('svg'), pin = svg?.querySelector('.pin'); if (!svg) return;
     svg.style.setProperty('--t', `-${Math.round(performance.now())}ms`);
-    svg.querySelectorAll('.isle[data-week="3"] g g').forEach(g => g.classList.add('palm'));
-    svg.querySelector('.isle[data-week="4"] g path:last-of-type')?.classList.add('flag');
     if (!pin) return;
     const at = pin.parentNode, [x, y] = at.getAttribute('transform').match(/-?[\d.]+/g).map(Number); at.innerHTML = BOAT;
     if (sailed || calm.matches || !svg.closest('header') || !$('tabs').childElementCount) return;

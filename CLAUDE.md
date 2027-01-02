@@ -9,7 +9,9 @@ Duv and Hux make this browser game and are not developers. Ed is the lead develo
 - If a ship broke the game, use `/oops`.
 - Each feature lives in `game/features/<name>/` and has one owner at a time. Look at the issue and open pull requests before touching somebody else's folder.
 - Change shared scenes, images and sounds in small, separate ships.
-- Work comes from the GitHub issues in this week's milestone. New ideas become an issue labelled `idea`, and are not built until picked at the weekly session.
+- The team plans on a dashboard that shows the GitHub issues, and does not use GitHub directly. You keep GitHub right for them: run `npm run task N doing` when you start on task N (`blocked` if you get stuck), and put `Task: #N` in the pull request.
+- What the game is: read the open issue labelled `design: pitch` first. It lists everything decided. Notes labelled `design` without `decided` are still being discussed, so do not build them.
+- Work comes from the GitHub issues in the current sprint's milestone. New ideas become an issue labelled `idea`, and are not built until picked at the weekly session.
 - From January 22, no new features.
 - The entry form asks for every AI tool and every borrowed asset. In the same ship, add AI tools to `AI-TOOLS.md` (ideas, code, debugging, art, writing, sound, cover, trailer) and anything we did not make to `ASSETS.md`.
 - Use relative paths such as `art/tree.png`, never `/art/tree.png`. The game is hosted in a subfolder.
