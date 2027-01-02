@@ -18,10 +18,6 @@ if prs=$(gh api "repos/$slug/pulls?state=open&per_page=20" --jq '.[] | "- #\(.nu
 else
   echo "- could not check"
 fi
-echo "Tasks somebody is on right now:"
-if tasks=$(gh api "repos/$slug/issues?state=open&labels=status:%20doing&per_page=50" --jq '.[] | select(.pull_request | not) | "- #\(.number) \(.title) (\([.assignees[].login] | join(", ") | if . == "" then "nobody named" else . end))"' 2>/dev/null); then
-  echo "${tasks:-- none}"
-else
-  echo "- could not check"
-fi
+echo "Open tasks, and who has them:"
+node scripts/task.js list 2>/dev/null || echo "- could not check"
 exit 0
