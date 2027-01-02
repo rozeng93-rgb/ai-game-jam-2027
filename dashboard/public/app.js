@@ -60,7 +60,7 @@ async function refresh(first) {
 }
 
 const ICON = { board: 'M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v11h-4z', design: 'M5 19l1-4L16 5l3 3L9 18zM14 7l3 3', sprints: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', ideas: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V15h7v-1.1A6 6 0 0 0 12 3z', 'check-in': 'M4 5h16v11H10l-4 4v-4H4zM8.5 10.5l2.5 2.5 4.5-4.5' };
-const WORDS = { design: ['Design', 'What the game is, and what we agreed on. Agents read this on GitHub before they build.'], sprints: ['Sprints', 'Drag a task to the week it belongs in.'], ideas: ['Ideas', 'Anything we might want later. Only the three of you see this list.'], 'check-in': ['Check-in', 'Three lines a day, so everyone knows what is going on.'] };
+const WORDS = { design: ['Design', 'What the game is, and what we agreed on. Only the three of you see this.'], sprints: ['Sprints', 'Drag a task to the week it belongs in.'], ideas: ['Ideas', 'Anything we might want later. Only the three of you see this list.'], 'check-in': ['Check-in', 'Three lines a day, so everyone knows what is going on.'] };
 // The calendar: one block per sprint, one box per day. Click a block to open its board, or drop a task on it.
 function drawStrip() {
   const d = localDay(); $('strip').hidden = !S.sprints.length || !['board', 'sprints'].includes(tab);
@@ -137,7 +137,7 @@ const talk = open => `<section class="talk"><h3 style="margin-bottom:10px">Comme
 function edit(t, set = {}) {
   const isNew = !t.n, was = t; t = { ...t, ...set }; const from = t.design && noteBy(t.design);
   show(was, `<form id="ef"><h2 id="dt">${isNew ? 'Add a task' : t.idea ? 'Idea' : 'Task'}</h2><label>What needs to happen?<input id="e-title" maxlength="200" required autocomplete="off" value="${esc(t.title)}"></label>
-  <fieldset id="e-type"${t.idea ? ' hidden' : ''}><legend>What kind is it?</legend>${[['game', 'Game task', 'Something to build into the game. It goes on GitHub, where anyone can read it, and an agent builds it.'], ['team', 'Team to-do', 'Something for the three of you. It stays in this dashboard, and nobody else can see it.']].map(([k, name, w]) => `<label><input type="radio" name="type" value="${k}"${t.idea ? '' : ' required'}${!t.idea && t.team === (k === 'team') ? ' checked' : ''}><span>${name}<small>${w}</small></span></label>`).join('')}</fieldset>
+  <fieldset id="e-type"${t.idea ? ' hidden' : ''}><legend>What kind is it?</legend>${[['game', 'Game task', 'Something to build into the game. It goes on GitHub, where anyone can read it. An agent builds it from what you write here, and cannot see your design notes.'], ['team', 'Team to-do', 'Something for the three of you. It stays in this dashboard, and nobody else can see it.']].map(([k, name, w]) => `<label><input type="radio" name="type" value="${k}"${t.idea ? '' : ' required'}${!t.idea && t.team === (k === 'team') ? ' checked' : ''}><span>${name}<small>${w}</small></span></label>`).join('')}</fieldset>
   ${t.notes ? `<div id="e-show" class="rich">${rich(t.notes)}<button type="button" class="link" data-words>Edit the text</button></div>` : ''}<label id="e-words"${t.notes ? ' hidden' : ''}>Details<small>How will you know it is finished?</small><textarea id="e-notes" rows="${t.notes ? 12 : 4}" maxlength="20000">${esc(t.notes)}</textarea></label>${from ? `<p class="from">From the design note <button type="button" class="link" data-note="${from.n}">${esc(from.title)}</button></p>` : ''}
   <div class="grid2"><label>Who is on it<select id="e-owner">${options(people(), t.owner)}</select></label><label>When<select id="e-spot">${options(spots(), t.idea ? 'idea' : t.sprint)}</select></label>
   <label>Progress<select id="e-status">${options(LANES, t.status)}</select></label><label>Kind of work<select id="e-kind">${options([['', 'Not set'], ...[...new Set([...KINDS, ...S.tasks.map(t => t.kind).filter(Boolean)])].map(k => [k, cap(k)])], t.kind)}</select></label></div>
@@ -153,9 +153,9 @@ function editNote(d) {
   <div class="grid2"><label>Section<select id="d-section">${options([...all.map(k => [k, cap(k)]), ['+', 'A new section']], d.section)}</select></label><label id="d-new" hidden>Name the section<input id="d-name" maxlength="40" autocomplete="off"></label></div>
   <label class="check"><input type="checkbox" id="d-decided"${d.decided ? ' checked' : ''}>We agreed on this</label>
   ${made.length ? `<p class="from">Tasks from this note: ${made.map(t => `<button type="button" class="link" data-open="${t.n}">${esc(t.title)}</button> (${laneName(t.status).toLowerCase()})`).join(', ')}</p>` : ''}
-  ${acts('Save changes', d, `<button type="button" class="btn" data-totask="${d.n}">Make a task</button><button type="button" class="btn plain" data-remove>Remove</button>`)}</form>${talk(true)}`); loadNotes(d.n);
+  ${acts('Save changes', d, `<button type="button" class="btn" data-totask="${d.n}">Make a task</button><button type="button" class="btn plain" data-remove>Remove</button>`)}</form>${talk()}`); loadNotes(d.n);
 }
-function editPitch() { const d = pitch(); show(d, `<form id="pf"><h2 id="dt">Our game in one sentence</h2><label>What is the game?<input id="p-title" maxlength="200" required autocomplete="off" value="${esc(d.title)}"></label>${acts('Save', d)}</form>${talk(true)}`); loadNotes(d.n); }
+function editPitch() { const d = pitch(); show(d, `<form id="pf"><h2 id="dt">Our game in one sentence</h2><label>What is the game?<input id="p-title" maxlength="200" required autocomplete="off" value="${esc(d.title)}"></label>${acts('Save', d)}</form>${talk()}`); loadNotes(d.n); }
 function editSprint(s) {
   const isNew = !s.n, all = isNew ? [] : inSprint(s.n), other = S.sprints.filter(x => x.n !== s.n);
   show(s, `<form id="sf"><h2 id="dt">${isNew ? 'Add a sprint' : 'Change sprint'}</h2><label>Name<input id="s-name" maxlength="200" required autocomplete="off" value="${esc(s.name)}"></label><label>Goal<small>What should be true when it ends?</small><textarea id="s-goal" rows="2" maxlength="2000">${esc(s.goal)}</textarea></label>
@@ -223,7 +223,7 @@ addEventListener('click', async e => {
   if ((b = q('[data-open],[data-note],[data-totask]')) && $('dlg').open && dirty) { dirty = false; toast('You have changes that are not saved. Save them first, or press again to drop them.'); }
   else if (b = q('[data-open]')) edit(by(b.dataset.open));
   else if (b = q('[data-note]')) editNote(noteBy(+b.dataset.note));
-  else if (b = q('[data-totask]')) { const d = noteBy(+b.dataset.totask); newTask({ title: d.title, notes: d.text, design: d.n, idea: false, team: false, sprint: sprintNow()?.n ?? null }); }
+  else if (b = q('[data-totask]')) { const d = noteBy(+b.dataset.totask); newTask({ title: d.title, notes: d.text, design: d.n, idea: false, sprint: sprintNow()?.n ?? null }); }
   else if (q('[data-pitch]')) editPitch();
   else if (q('[data-words]')) { $('e-show').hidden = true; $('e-words').hidden = false; $('e-notes').focus(); }
   else if (q('[data-sprint-new]')) newSprint();

@@ -72,11 +72,12 @@ test('add, change and remove a sprint; its tasks stay', async () => {
   assert.equal((await call(w, 'DELETE', '/api/sprints/1', {})).status, 200); const t = await (await call(w, 'GET', '/api/state')).json(); assert.equal(t.sprints.length, 4); assert.equal(t.tasks[0].sprint, null);
   assert.ok(!/Polish|Shiny/.test(JSON.stringify(w.calls.map(c => c[2]))));
 });
-test('design notes save, and the game page follows them', async () => {
-  const w = await ready(), p = await (await call(w, 'POST', '/api/design', { title: 'Hop between islands', section: 'pitch' })).json(), d = await (await call(w, 'POST', '/api/design', { title: 'One button', section: 'how it plays', text: 'Press' })).json();
-  const page = () => w.issues.find(i => i.number === p.n).body; assert.match(page(), /Nothing is decided yet[\s\S]*One button/);
-  await call(w, 'PATCH', '/api/design/' + d.n, { decided: true }); assert.match(page(), /\*\*One button\*\*/); const s = await (await call(w, 'GET', '/api/state')).json(); assert.equal(s.design.length, 2); assert.ok(!s.tasks.some(t => t.n === d.n));
-  const t = await (await call(w, 'POST', '/api/tasks', { team: false, title: 'Build it', design: d.n })).json(); assert.equal(t.design, d.n); await call(w, 'PATCH', '/api/design/' + d.n, { gone: true }); assert.ok(!page().includes('One button'));
+test('design notes never reach GitHub, not even through a task made from one', async () => {
+  const w = await ready(), p = await body(w, 'POST', '/api/design', { title: 'SECRET game', section: 'pitch' }), d = await body(w, 'POST', '/api/design', { title: 'SECRET note', section: 'how it plays', text: 'SECRET' }); assert.ok(p.n > 2e6 && d.by === 'hux');
+  assert.equal((await body(w, 'PATCH', '/api/design/' + d.n, { decided: true, text: 'SECRET 2', before: 'SECRET' })).decided, true); assert.equal((await call(w, 'PATCH', '/api/design/' + d.n, { text: 'x', before: 'SECRET' })).status, 409); await call(w, 'POST', `/api/design/${d.n}/comments`, { text: 'SECRET' });
+  const t = await body(w, 'POST', '/api/tasks', { title: 'Build it', team: false, design: d.n }); assert.equal(t.design, d.n); assert.ok(!sent(w).includes('SECRET') && !sent(w).includes(d.n)); assert.equal((await body(w, 'PATCH', '/api/tasks/' + t.n, { status: 'doing' })).design, d.n);
+  const s = await body(w, 'GET', '/api/state'); assert.deepEqual(s.design.map(x => [x.title, x.comments]), [['SECRET game', 0], ['SECRET note', 1]]); assert.equal(s.tasks.find(x => x.n === t.n).design, d.n); await call(w, 'PATCH', '/api/design/' + d.n, { gone: true }); assert.equal((await body(w, 'GET', '/api/state')).design.length, 1);
+  for (const [a, b] of [['tasks', d.n], ['design', 1], ['design', t.n]]) assert.equal((await call(w, 'PATCH', `/api/${a}/${b}`, { title: 'x' })).status, 404);
 });
 test('nobody overwrites words they have not seen', async () => { const w = await ready(); await call(w, 'PATCH', '/api/tasks/1', { notes: 'from Hux', before: '' }); const r = await call(w, 'PATCH', '/api/tasks/1', { notes: 'from Duv', before: '' }); assert.equal(r.status, 409); assert.equal(w.issues[0].body, 'from Hux'); });
 const body = async (w, ...a) => (await call(w, ...a)).json(), sent = w => JSON.stringify(w.calls.filter(c => c[0] !== 'GET').map(c => c[2]));
