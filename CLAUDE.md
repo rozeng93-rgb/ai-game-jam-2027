@@ -1,6 +1,6 @@
 # Game jam repo
 
-Dr Gilerman and Hux make this browser game and are not developers. Ed is the lead developer and checks in. Talk in plain language, and explain git in one plain sentence as you go.
+Duv and Hux make this browser game and are not developers. Ed is the lead developer and checks in. Talk in plain language, and explain git in one plain sentence as you go.
 
 **Master always boots. Nothing else is sacred.** Do not chase clean code, test coverage or tidy architecture.
 
@@ -9,7 +9,9 @@ Dr Gilerman and Hux make this browser game and are not developers. Ed is the lea
 - If a ship broke the game, use `/oops`.
 - Each feature lives in `game/features/<name>/` and has one owner at a time. Look at the issue and open pull requests before touching somebody else's folder.
 - Change shared scenes, images and sounds in small, separate ships.
-- Work comes from the GitHub issues in this week's milestone. New ideas become an issue labelled `idea`, and are not built until picked at the weekly session.
+- The team plans on a dashboard that shows the GitHub issues, and does not use GitHub directly. You keep GitHub right for them: run `npm run task N doing` when you start on task N (`blocked` if you get stuck), and put `Task: #N` in the pull request.
+- What the game is: read the open issue labelled `design: pitch` first. It lists everything decided. Notes labelled `design` without `decided` are still being discussed, so do not build them.
+- Work comes from the GitHub issues in the current sprint's milestone. New ideas become an issue labelled `idea`, and are not built until picked at the weekly session.
 - From January 22, no new features.
 - Add every AI tool used for code, art, writing or sound to `AI-TOOLS.md` in the same ship.
 - This repo is public. No passwords, keys or personal details.

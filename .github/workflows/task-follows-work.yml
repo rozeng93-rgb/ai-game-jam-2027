@@ -1,0 +1,21 @@
+name: Task follows the work
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, reopened, edited, closed]
+permissions:
+  contents: read
+  issues: write
+jobs:
+  move-task:
+    # Only for branches in this repo, never for strangers' copies.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: master
+      - run: node scripts/task.js from-event
+        env:
+          GH_TOKEN: ${{ github.token }}
